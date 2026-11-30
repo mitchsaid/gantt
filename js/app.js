@@ -598,6 +598,129 @@ function rememberLink(hash) {
 }
 const isOwnLink = hash => Array.isArray(metrics.links) && metrics.links.includes(linkPrint(hash));
 
+/** Feedback: the button by the Beta tag opens a short form for a bug, an idea or a kind word. Messages go to Web3Forms
+ *  (https://web3forms.com), which emails them on; its access key is meant to sit in public pages. Nothing is sent but what
+ *  the visitor types, an optional email for a reply, and (only if they tick the box) a share link to their plan. Without a
+ *  key the button stays hidden on the live site. */
+const FEEDBACK_KEY = '96570cfd-8d26-4240-9621-58b74a4a2197';
+const FEEDBACK_URL = 'https://api.web3forms.com/submit';
+const feedbackReady = () => !!FEEDBACK_KEY || !/^(www\.)?slideline\.co$/.test(location.hostname);
+const FB_KINDS = [
+  ['bug', '🐞', 'Something’s broken', 'What happened, and what did you expect?'],
+  ['idea', '💡', 'I wish it could…', 'What would make Slideline more useful to you?'],
+  ['love', '💜', 'Something I like', 'What’s working well for you?'],
+];
+function openFeedback(kind, text) {
+  if (document.querySelector('.fb-sheet')) return;
+  closeUnmetNote();
+  const back = document.createElement('div');
+  back.className = 'modal-back fb-back';
+  back.innerHTML = `<form class="modal fb-sheet" role="dialog" aria-modal="true" aria-labelledby="fb-title" novalidate>
+    <button class="icon-btn fb-x" type="button" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    <h2 id="fb-title">Help shape Slideline</h2>
+    <p class="modal-sub">Slideline is in beta, and every message is read.</p>
+    <div class="fb-kinds" role="radiogroup" aria-label="What kind of feedback">${FB_KINDS.map(([v, ic, t]) => `<label class="fb-kind"><input type="radio" name="fb-kind" value="${v}"><span class="fb-ic" aria-hidden="true">${ic}</span><span>${esc(t)}</span></label>`).join('')}</div>
+    <textarea class="fb-text" name="message" rows="4" maxlength="4000" placeholder="Tell us what’s on your mind" aria-label="Your message"></textarea>
+    <input class="inp fb-email" type="email" name="email" maxlength="200" autocomplete="email" placeholder="Email for a reply (optional)" aria-label="Your email (optional)">
+    <label class="check fb-plan"><input type="checkbox" name="plan"> <span>Include a link to my plan so you can see what I mean<small>The link carries the whole plan: names, dates and owners.</small></span></label>
+    <p class="fb-err" role="alert" hidden></p>
+    <div class="dialog-btns"><button class="btn ghost" type="button" data-fb="cancel">Cancel</button><button class="btn primary" type="submit" data-fb="send" disabled>Send</button></div>
+  </form>`;
+  const form = back.querySelector('form'), ta = form.querySelector('.fb-text'), send = form.querySelector('[data-fb="send"]'), err = form.querySelector('.fb-err');
+  const close = () => { back.remove(); document.removeEventListener('keydown', onKey, true); };
+  const onKey = e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+  const pick = v => {
+    const k = FB_KINDS.find(x => x[0] === v);
+    form.querySelectorAll('[name="fb-kind"]').forEach(r => { r.checked = r.value === v; });
+    if (k) ta.placeholder = k[3];
+  };
+  const sync = () => { send.disabled = !ta.value.trim(); };
+  form.addEventListener('change', e => { if (e.target.name === 'fb-kind') { pick(e.target.value); ta.focus(); } });
+  ta.addEventListener('input', sync);
+  back.addEventListener('click', e => { if (e.target === back || e.target.closest('.fb-x') || e.target.closest('[data-fb="cancel"]')) close(); });
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    const msg = ta.value.trim(), email = form.email.value.trim(), kind = (form.querySelector('[name="fb-kind"]:checked') || {}).value || 'other';
+    if (!msg) return;
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { err.textContent = 'That email doesn’t look right. Fix it, or leave it empty.'; err.hidden = false; form.email.focus(); return; }
+    err.hidden = true; send.disabled = true; send.textContent = 'Sending…';
+    const body = {
+      access_key: FEEDBACK_KEY, subject: `Slideline feedback: ${(FB_KINDS.find(x => x[0] === kind) || [, , 'Other'])[2]}`, from_name: 'Slideline feedback',
+      kind, message: msg, version: APP_VERSION, view: state.settings.view || 'gantt', screen: innerWidth <= 860 ? 'phone or tablet' : 'desktop',
+    };
+    if (email) { body.email = email; body.replyto = email; }
+    if (form.plan.checked) { commit(); body.plan_link = location.origin + location.pathname + '#via=share&' + planToLink(state); }
+    try {
+      const r = await fetch(FEEDBACK_URL, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(body) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || j.success === false) throw new Error(j.message || 'HTTP ' + r.status);
+    } catch (x) {
+      console.warn('feedback', x);
+      err.textContent = 'Couldn’t send it just now. Please try again in a moment.'; err.hidden = false;
+      send.disabled = false; send.textContent = 'Send';
+      track('feedback-failed'); return;
+    }
+    track('feedback-sent'); track('feedback-sent-' + kind);
+    form.innerHTML = `<div class="fb-thanks"><span class="fb-big" aria-hidden="true">${kind === 'bug' ? '🛠️' : kind === 'love' ? '🙌' : '✨'}</span><h2>Thank you!</h2><p class="modal-sub">${email ? 'We’ll reply to ' + esc(email) + ' if there’s anything to follow up.' : 'It’s on its way.'}</p><div class="dialog-btns"><button class="btn primary" type="button" data-fb="cancel">Close</button></div></div>`;
+    form.querySelector('.btn').focus();
+  });
+  document.addEventListener('keydown', onKey, true);
+  document.body.appendChild(back);
+  if (kind) pick(kind);
+  if (text) { ta.value = text; sync(); }
+  ta.focus();
+  if (text) ta.setSelectionRange(ta.value.length, ta.value.length);
+  track('feedback-open');
+}
+(() => {
+  const b = $('#btn-feedback');
+  if (!b || !feedbackReady()) return;
+  b.hidden = false;
+  b.addEventListener('click', () => openFeedback());
+})();
+
+/** What an AI couldn't fit in a plan: llms.txt asks it to add `unmet=<what it left out>` to the link. On arrival the text is
+ *  counted in GoatCounter as the event `unmet: <text>` (so the same gap from many people adds up), once per link in this
+ *  browser, and the visitor is told what was passed on. The plan itself opens as usual; unmet never reaches the plan parser. */
+function takeUnmet(hash) {
+  const h = String(hash || '').replace(/^#/, '');
+  const m = /(?:^|&)unmet=/.exec(h);
+  if (!m) return { hash: String(hash || ''), unmet: '' };
+  const start = m.index + m[0].length, rest = h.slice(start), nx = /&(?:plan|style|via|unmet)=/.exec(rest);
+  const raw = nx ? rest.slice(0, nx.index) : rest;
+  let text = raw.replace(/\+/g, ' ');
+  try { text = decodeURIComponent(text); } catch (e) { text = text.replace(/%20/g, ' '); }
+  text = text.replace(/_/g, ' ').replace(/[\u0000-\u001f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160);
+  const left = h.slice(0, m.index), right = nx ? rest.slice(nx.index) : '';
+  const out = (left + right).replace(/^&/, '');
+  return { hash: out ? '#' + out : '', unmet: text };
+}
+function recordUnmet(text) {
+  if (!text) return;
+  const seen = Array.isArray(metrics.unmet) ? metrics.unmet : [], p = linkPrint(text);
+  if (!seen.includes(p)) {
+    metrics.unmet = seen.concat(p).slice(-30); saveMetrics();
+    track('unmet'); track('unmet: ' + text.toLowerCase());
+  }
+  showUnmetNote(text);
+}
+function closeUnmetNote() { const n = document.querySelector('.unmet-note'); if (n) n.remove(); }
+function showUnmetNote(text) {
+  closeUnmetNote();
+  const n = document.createElement('section');
+  n.className = 'unmet-note'; n.setAttribute('role', 'status');
+  n.innerHTML = `<button class="icon-btn fb-x" type="button" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    <p><b>Your AI couldn’t include everything.</b> It noted that Slideline can’t do this yet:</p>
+    <q>${esc(text)}</q>
+    <p class="unmet-sub">We’ve counted it as a request, anonymously, so we know what to build next.</p>
+    ${feedbackReady() ? '<button class="btn ghost" type="button" data-unmet="more">Tell us more</button>' : ''}`;
+  n.addEventListener('click', e => {
+    if (e.target.closest('.fb-x')) closeUnmetNote();
+    else if (e.target.closest('[data-unmet="more"]')) openFeedback('idea', `I asked my AI for: ${text}\n\n`);
+  });
+  document.body.appendChild(n);
+}
+
 function addRow(kind, afterId, asSibling, onChart, asChild) {
   const show = id => (onChart ? editOnChart(id) : focusName(id, true));
   const rows = state.rows;
@@ -2002,12 +2125,13 @@ async function shareLink() {
 /** a share link or AI plan link in the address bar; or, with `fromFile`, the link read out of an exported PNG, PDF or PowerPoint
  *  (exports carry it as #via=file&plan=…, so clicking “made with slideline.co” in a PDF arrives here the same way) */
 async function openSharedLink(e, fromFile) {
-  const hash = fromFile ? '#' + fromFile.split('#').slice(1).join('#') : location.hash;
+  const { hash, unmet } = takeUnmet(fromFile ? '#' + fromFile.split('#').slice(1).join('#') : location.hash); // what the AI couldn't express travels beside the plan, never inside it
   const m = /^#p=([zj][A-Za-z0-9_-]+)$/.exec(hash), file = !!fromFile || /(?:^#|&)via=file(?:&|$)/.test(hash);
   const shared = file || /(?:^#|&)via=share(?:&|$)/.test(hash), ai = !shared && /(?:^#|&)plan=./.test(hash);
   const opened = file ? (fromFile ? 'open-export-file' : 'open-export-link') : ai ? 'open-ai-plan-link' : isOwnLink(hash) ? 'open-own-share-link' : 'open-share-link';
-  if (!m && !shared && !ai) return;
   const clear = () => { if (!fromFile) history.replaceState(null, '', location.pathname + location.search); };
+  if (unmet && !fromFile) recordUnmet(unmet);
+  if (!m && !shared && !ai) { if (unmet) clear(); return; }
   let plan = null;
   try { plan = m ? await hashToPlan(m[1]) : linkToState(hash); } catch (err) { console.warn('shared link', err); }
   if (!plan) { clear(); track(file ? 'open-export-failed' : ai ? 'open-ai-plan-link-failed' : 'open-share-link-failed'); toast(file ? 'The plan in that file couldn’t be read — it may have been damaged' : ai ? 'That plan link couldn’t be read — ask the AI to check it against slideline.co/llms.txt' : 'That link is incomplete or damaged — ask for it to be sent again'); return; }
@@ -4356,5 +4480,5 @@ syncUndo();
 ensureFont();
 refresh();
 // a first visit (nothing saved here, no shared link being opened) starts on the example plan with the ways to start above it
-if (ui.guideFirst !== 'done' && (!storedPlan || ui.guideFirst === 'shown') && !/^#(p|plan)=/.test(location.hash)) showGuide('first');
+if (ui.guideFirst !== 'done' && (!storedPlan || ui.guideFirst === 'shown') && !/(?:^#|&)(p|plan)=/.test(location.hash)) showGuide('first');
 openSharedLink();

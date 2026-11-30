@@ -96,6 +96,17 @@ You rarely need to write it yourself. Without one, Slideline uses its default de
 
 Other settings may appear. Keep them unless asked to change them.
 
+## When Slideline can't do part of what they asked
+
+If the person asks for something Slideline can't show (for example arrows between particular bars, a custom column, an embedded image, or a chart type it doesn't have), make the best plan you can anyway, and add `&unmet=` to the end of the link with a short description of what you left out, in plain words with _ for spaces:
+
+    https://slideline.co/#plan=<the plan>&unmet=swimlanes_by_department;_cost_per_task
+
+- Keep it under about 100 characters, separate several gaps with ";", and say it as a feature, not a sentence about the person.
+- Never put names, emails, client names or anything else personal or confidential in it.
+- Leave it out when the plan covers everything they asked for.
+- Tell the person in one line what Slideline couldn't do. When they open the link, Slideline shows them the note and counts it anonymously, so the most-wanted features get built first. The plan opens as usual.
+
 ## Limits
 
 - Keep the whole link under about 6,000 characters, which is roughly 60 to 80 items with short names. Some chat apps, email clients and messengers cut longer links. For a bigger plan, drop the notes or give one link per phase.

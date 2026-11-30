@@ -793,3 +793,56 @@ body.file-over::after {
   font: 600 15px/1.4 var(--ui-font); color: var(--accent);
   background: rgba(238, 240, 255, 0.88); border: 2px dashed var(--accent); border-radius: 16px;
 }
+
+/* ---------- feedback: the button by the Beta tag, its form, and the note about what an AI couldn't include */
+.fb-btn { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px 0 7px; border: 1px solid var(--line); border-radius: 999px; background: #fff; color: #3b4252; font-size: 12px; font-weight: 600; letter-spacing: 0; cursor: pointer; }
+.fb-btn:hover { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+.fb-btn svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.fb-btn[hidden] { display: none; }
+.fb-sheet { position: relative; width: min(460px, 100%); gap: 10px; }
+.fb-sheet h2 { margin: 0 32px 0 0; font-size: 17px; }
+.fb-sheet .modal-sub { margin: -4px 0 2px; }
+.fb-x { position: absolute; top: 12px; right: 12px; }
+.fb-x svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.fb-kinds { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.fb-kind { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 12px 6px 10px; border: 1px solid var(--line-strong); border-radius: 12px; text-align: center; font-size: 12.5px; font-weight: 600; line-height: 1.25; cursor: pointer; transition: transform .12s, border-color .12s, background .12s; }
+.fb-kind:hover { border-color: var(--accent); transform: translateY(-1px); }
+.fb-kind input { position: absolute; opacity: 0; pointer-events: none; }
+.fb-kind:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.14); }
+.fb-kind:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.fb-ic { font-size: 22px; line-height: 1; }
+.modal textarea.fb-text { min-height: 96px; font: 14px/1.45 inherit; font-family: inherit; }
+.fb-email { height: 36px; }
+.fb-plan { align-items: flex-start; gap: 8px; font-size: 13px; cursor: pointer; }
+.fb-plan input { margin-top: 3px; }
+.fb-plan small { display: block; color: var(--muted); font-size: 12px; margin-top: 1px; }
+.fb-err { margin: 0; color: #b91c1c; font-size: 13px; }
+.fb-thanks { text-align: center; padding: 10px 0 2px; display: flex; flex-direction: column; gap: 8px; }
+.fb-thanks h2 { margin: 0; }
+.fb-thanks .dialog-btns { justify-content: center; }
+.fb-big { font-size: 40px; line-height: 1; animation: fb-pop .45s ease-out; }
+@keyframes fb-pop { 0% { transform: scale(.4); opacity: 0; } 70% { transform: scale(1.15); } 100% { transform: scale(1); opacity: 1; } }
+.unmet-note { position: fixed; right: 20px; bottom: 20px; width: 340px; max-width: calc(100vw - 24px); background: var(--panel, #fff); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 16px 40px rgba(16, 20, 40, 0.18); padding: 14px 16px; z-index: 90; font-size: 13px; line-height: 1.45; }
+.unmet-note p { margin: 0 28px 6px 0; }
+.unmet-note q { display: block; margin: 2px 0 8px; padding: 6px 10px; border-left: 3px solid var(--accent); background: var(--accent-soft); border-radius: 0 8px 8px 0; font-weight: 600; quotes: none; }
+.unmet-note .unmet-sub { color: var(--muted); font-size: 12px; margin-right: 0; }
+.unmet-note .fb-x { top: 8px; right: 8px; }
+.unmet-note .btn { height: 30px; margin-top: 2px; border-color: var(--line-strong); }
+@media (max-width: 860px) {
+  .fb-btn span { display: none; }
+  .fb-btn { width: 28px; padding: 0; justify-content: center; }
+  .unmet-note { left: 12px; right: 12px; width: auto; bottom: calc(72px + env(safe-area-inset-bottom, 0px)); }
+}
+@media (max-width: 440px) { /* phones: the logo and the feedback button; the Beta tag gives way so neither gets squeezed */
+  .topbar { gap: 4px; }
+  .brand { gap: 6px; flex: none; }
+  .brand > svg { flex: none; width: 24px; height: 24px; }
+  .fb-btn:not([hidden]) ~ .version, .version:has(~ .fb-btn:not([hidden])) { display: none; }
+  .fb-btn { width: 26px; height: 26px; }
+}
+@media (max-width: 360px) { /* the smallest phones (iPhone SE): the feedback button takes the logo's place so nothing scrolls sideways */
+  .fb-btn:not([hidden]) ~ svg, .brand > svg:has(~ .fb-btn:not([hidden])) { display: none; }
+  .topbar { padding: 0 6px; }
+  .top-actions .icon-btn { width: 28px; }
+  .fb-btn { width: 24px; height: 24px; }
+}
