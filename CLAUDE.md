@@ -12,6 +12,9 @@ drag editing, palettes, assignees, progress, a date marker, baselines, and expor
 ## Layout
 - `index.html` — shell; scripts and CSS are loaded with `?v=N` for cache busting.
 - `js/link.js` — share links: `planToLink` / `linkToState` (loaded between core.js and app.js).
+- `js/embed.js` — the plan link inside exports (PNG iTXt chunk, PDF keywords + credit link, PPTX custom property + credit
+  hyperlink) and reading it back from a dropped or imported file (`linkFromFile`). The visible credit is `withCredit` in app.js,
+  added only to export scenes (`exportBuild`), never on screen. Exported links start `#via=file&`.
 - `js/views.js` — Roadmap, Status and Team (`settings.view`): `buildScene` hands over to `buildViewScene` when the view isn't
   'gantt'. Their pointer handling is the “views” section near the end of app.js (capture-phase listeners that stop the Gantt's).
   Per-item fields they edit: `nextSteps`, `risks`; health is the existing `status`. The roadmap has no state of its own: columns are

@@ -1719,10 +1719,13 @@ $('#imp-text').addEventListener('keydown', e => { // allow typing tabs for inden
   t.setRangeText('\t', a, t.selectionEnd, 'end');
   t.dispatchEvent(new Event('input'));
 });
-$('#imp-file').addEventListener('change', async e => {
+$('#imp-file').addEventListener('change', e => {
   const file = e.target.files[0];
   e.target.value = '';
-  if (!file) return;
+  if (file) importFile(file);
+});
+async function importFile(file) {
+  if (EMBED_EXT.test(file.name)) { openExportFile(file).catch(err => { console.error(err); previewImport(null, 'Could not read that file'); }); return; }
   try {
     if (/\.json$/i.test(file.name)) {
       const st = sanitize(JSON.parse(await file.text()));
@@ -1745,7 +1748,7 @@ $('#imp-file').addEventListener('change', async e => {
       previewImport(parseImport($('#imp-text').value), file.name);
     }
   } catch (err) { console.error(err); previewImport(null, 'Could not read that file'); }
-});
+}
 $('#imp-go').addEventListener('click', () => {
   if (!pending) return;
   track('import-' + (pending.state ? 'project-file' : impSrc));
@@ -1787,20 +1790,30 @@ function download(blob, name) {
 }
 // the state an export draws: the plan as it is, with the background left out when the export options ask for that
 const exportState = o => (o && o.transparent ? Object.assign({}, state, { settings: Object.assign({}, state.settings, { bgTransparent: true }) }) : state);
+/** every export says where it was made, small and quiet in the bottom-right corner; the item carries the plan's link (PDF and
+ *  PowerPoint make the words clickable) */
+function withCredit(sc, st) {
+  const surface = sc.transparent ? (sc.lightText ? '#111827' : '#ffffff') : st.settings.bg, text = sc.lightText ? '#f8fafc' : '#0f172a';
+  const pad = sc.pad || 20, size = Math.max(7, Math.min(11, Math.round((sc.fs || 12) * 0.7)));
+  sc.items.push({ t: 'text', role: 'credit', x: sc.w - pad, y: sc.h - Math.max(size * 0.9, Math.min(pad * 0.5, 14)), text: CREDIT_TEXT, size, weight: 500, fill: mix(text, surface, 0.6), anchor: 'end', link: exportLink(st) });
+  return sc;
+}
+const exportBuild = o => { const st = exportState(o); return withCredit(buildScene(st, {}), st); };
 async function exportScene(o) {
   commit();
   const f = state.settings.font;
   try { await Promise.all([400, 500, 600, 700].map(w => document.fonts.load(`${w} 14px "${f}"`))); } catch (e) { /* offline: fall back */ }
-  return buildScene(exportState(o), {});
+  return exportBuild(o);
 }
 const canvasBlob = c => new Promise(res => c.toBlob(res, 'image/png'));
 
-async function exportPng(o) { o = o || exportOpts('png'); const sc = await exportScene(o); download(await canvasBlob(drawScene(sc, o.scale)), fileBase() + '.png'); toast(o.transparent ? 'PNG downloaded with a transparent background' : 'PNG downloaded'); }
+async function exportPng(o) { o = o || exportOpts('png'); const sc = await exportScene(o); download(await pngWithLink(await canvasBlob(drawScene(sc, o.scale)), exportLink(state)), fileBase() + '.png'); toast(o.transparent ? 'PNG downloaded with a transparent background' : 'PNG downloaded'); }
 async function exportCopy(o) {
   o = o || exportOpts('copy');
   if (!navigator.clipboard || !window.ClipboardItem) { toast('Copying images isn’t supported in this browser — use PNG instead'); return; }
   // build synchronously so the clipboard write stays inside the user gesture
-  const blob = canvasBlob(drawScene(buildScene(exportState(o), {}), o.scale));
+  // (browsers re-encode copied images, so only the credit goes along here, not the plan link inside the file)
+  const blob = canvasBlob(drawScene(exportBuild(o), o.scale));
   try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]); toast('Chart copied — paste it into your slide'); }
   catch (e) { console.error(e); toast('Couldn’t copy — try the PNG export instead'); }
 }
@@ -1811,6 +1824,9 @@ async function exportPdf(o) {
   const w = sc.w * 0.75, h = sc.h * 0.75;
   const doc = new window.jspdf.jsPDF({ orientation: w >= h ? 'landscape' : 'portrait', unit: 'pt', format: [w, h], compress: true });
   doc.addImage(drawScene(sc, o.scale), 'PNG', 0, 0, w, h, undefined, 'FAST');
+  const url = exportLink(state), cr = sc.items.find(it => it.role === 'credit');
+  doc.setDocumentProperties({ title: state.settings.title || 'Project plan', subject: 'Open this plan in Slideline: ' + url, keywords: url, creator: 'Slideline (slideline.co)' });
+  if (cr) { const tw = measureText(cr.text, cr.size, cr.weight, sc.font) + 4; doc.link((cr.x - tw) * 0.75, (cr.y - cr.size) * 0.75, tw * 0.75, cr.size * 2 * 0.75, { url }); }
   doc.save(fileBase() + '.pdf');
   toast('PDF downloaded');
 }
@@ -1855,10 +1871,12 @@ async function exportPptx(o) {
         x: PX(x), y: PY(it.y - it.size), w: tw * k, h: it.size * 2 * k, margin: 0, wrap: false, fit: 'none',
         fontFace: sc.font, fontSize: Math.round(pt(it.size) * 10) / 10, bold: it.weight >= 600, color: hx(it.major || it.fill),
         align: it.anchor === 'middle' ? 'center' : it.anchor === 'end' ? 'right' : 'left', valign: 'middle',
+        ...(it.link ? { hyperlink: { url: it.link, tooltip: 'Open this plan in Slideline' } } : {}), // the whole box is the link, so the words keep their colour
       });
     }
   }
-  await pptx.writeFile({ fileName: fileBase() + '.pptx' });
+  pptx.subject = 'Made with slideline.co';
+  download(await pptxWithLink(await pptx.write({ outputType: 'arraybuffer' }), exportLink(state)), fileBase() + '.pptx');
   toast('PowerPoint downloaded — every bar is an editable shape');
 }
 // ---------------------------------------------------------------- export options
@@ -1893,7 +1911,7 @@ function openExportOptions(fmt) {
     ${F.transparent ? `<label class="exp-row"><span class="exp-lbl">Transparent background</span><span class="switch"><input type="checkbox" data-o="transparent"><i></i></span></label><p class="exp-note">${esc(F.transparent)}</p>` : ''}
     <div class="dialog-btns"><button class="btn ghost" data-act="cancel">Cancel</button><button class="btn primary" data-act="go" id="exp-go">${esc(F.go)}</button></div></div>`;
   const sync = () => {
-    const sc = buildScene(exportState(o), {});
+    const sc = exportBuild(o);
     back.querySelectorAll('.seg[data-o] button').forEach(b => b.classList.toggle('on', +b.dataset.v === o[b.parentNode.dataset.o]));
     const t = back.querySelector('[data-o="transparent"]'); if (t) t.checked = o.transparent;
     const note = back.querySelector('[data-note="scale"]');
@@ -1981,32 +1999,57 @@ async function shareLink() {
   try { await navigator.clipboard.writeText(url); } catch (e) { linkDialog(url); return; }
   toast(url.length > 6000 ? `Link copied — it is long (${url.length.toLocaleString()} characters) and some apps cut long links; for a plan this size the project file is safer` : 'Link copied — whoever opens it gets this plan as it is now');
 }
-async function openSharedLink() {
-  const m = /^#p=([zj][A-Za-z0-9_-]+)$/.exec(location.hash), shared = /(?:^#|&)via=share(?:&|$)/.test(location.hash), ai = !shared && /(?:^#|&)plan=./.test(location.hash);
-  const opened = ai ? 'open-ai-plan-link' : isOwnLink(location.hash) ? 'open-own-share-link' : 'open-share-link';
+/** a share link or AI plan link in the address bar; or, with `fromFile`, the link read out of an exported PNG, PDF or PowerPoint
+ *  (exports carry it as #via=file&plan=…, so clicking “made with slideline.co” in a PDF arrives here the same way) */
+async function openSharedLink(e, fromFile) {
+  const hash = fromFile ? '#' + fromFile.split('#').slice(1).join('#') : location.hash;
+  const m = /^#p=([zj][A-Za-z0-9_-]+)$/.exec(hash), file = !!fromFile || /(?:^#|&)via=file(?:&|$)/.test(hash);
+  const shared = file || /(?:^#|&)via=share(?:&|$)/.test(hash), ai = !shared && /(?:^#|&)plan=./.test(hash);
+  const opened = file ? (fromFile ? 'open-export-file' : 'open-export-link') : ai ? 'open-ai-plan-link' : isOwnLink(hash) ? 'open-own-share-link' : 'open-share-link';
   if (!m && !shared && !ai) return;
-  const clear = () => history.replaceState(null, '', location.pathname + location.search);
+  const clear = () => { if (!fromFile) history.replaceState(null, '', location.pathname + location.search); };
   let plan = null;
-  try { plan = m ? await hashToPlan(m[1]) : linkToState(location.hash); } catch (e) { console.warn('shared link', e); }
-  if (!plan) { clear(); track(ai ? 'open-ai-plan-link-failed' : 'open-share-link-failed'); toast(ai ? 'That plan link couldn’t be read — ask the AI to check it against slideline.co/llms.txt' : 'That link is incomplete or damaged — ask for it to be sent again'); return; }
+  try { plan = m ? await hashToPlan(m[1]) : linkToState(hash); } catch (err) { console.warn('shared link', err); }
+  if (!plan) { clear(); track(file ? 'open-export-failed' : ai ? 'open-ai-plan-link-failed' : 'open-share-link-failed'); toast(file ? 'The plan in that file couldn’t be read — it may have been damaged' : ai ? 'That plan link couldn’t be read — ask the AI to check it against slideline.co/llms.txt' : 'That link is incomplete or damaged — ask for it to be sent again'); return; }
   track(opened); // counted on arrival, whether or not the visitor then swaps their own plan for it
   const open = () => {
     commit(); closePop();
     state = plan; sel = null; multi = new Set(); detailId = null;
     commit(); ensureFont(); refresh(); clear();
     metricsNewPlan(!ai); // a plan from an AI link is the visitor's own; one from a share link was made by someone else
-    toast('Shared plan opened — it is now saved in this browser');
+    toast(fromFile ? 'Plan reopened from the file — it is now saved in this browser' : 'Shared plan opened — it is now saved in this browser');
   };
   let mine = null;
   try { mine = localStorage.getItem(STORE_KEY); } catch (e) { /* storage unavailable */ }
   if (!mine) { open(); return; } // nothing of the visitor's own to lose
   if (JSON.stringify(packPlan(state)) === JSON.stringify(packPlan(plan))) { clear(); return; }
-  dialog('Open the shared plan?', 'This link carries a plan. Opening it replaces the plan saved in this browser.', [
+  dialog(fromFile ? 'Open the plan in this file?' : 'Open the shared plan?', (fromFile ? 'This file carries the plan it was exported from.' : 'This link carries a plan.') + ' Opening it replaces the plan saved in this browser.', [
     ['Keep mine', 'ghost', clear],
     ['Save mine as a file, then open', 'ghost', () => { exportJson(); open(); }],
-    ['Open shared plan', 'primary', open],
+    [fromFile ? 'Open the file’s plan' : 'Open shared plan', 'primary', open],
   ]);
 }
+/** an exported PNG, PDF or PowerPoint, dropped on the page or picked in Import: reopen the plan it carries */
+async function openExportFile(file) {
+  const r = await linkFromFile(file);
+  if (r.error) { track('open-export-file-none'); toast(r.error); return; }
+  closeModal();
+  await openSharedLink(null, r.link);
+}
+// dropping a file anywhere on the page: a Slideline export reopens its plan; a sheet or project file goes to Import
+let dropDepth = 0;
+const hasFiles = e => e.dataTransfer && [...(e.dataTransfer.types || [])].includes('Files');
+document.addEventListener('dragenter', e => { if (!hasFiles(e)) return; e.preventDefault(); dropDepth++; document.body.classList.add('file-over'); });
+document.addEventListener('dragover', e => { if (!hasFiles(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; });
+document.addEventListener('dragleave', e => { if (!hasFiles(e)) return; if (--dropDepth <= 0) { dropDepth = 0; document.body.classList.remove('file-over'); } });
+document.addEventListener('drop', e => {
+  if (!hasFiles(e)) return;
+  e.preventDefault(); dropDepth = 0; document.body.classList.remove('file-over');
+  const file = e.dataTransfer.files[0];
+  if (!file) return;
+  if (EMBED_EXT.test(file.name) || /^(image\/png|application\/pdf)$/.test(file.type)) { openExportFile(file).catch(err => { console.error(err); toast('Couldn’t read that file'); }); return; }
+  openModal(); importFile(file);
+});
 window.addEventListener('hashchange', openSharedLink);
 $('#btn-share').addEventListener('click', () => shareLink().catch(err => { console.error(err); toast('Couldn’t make the link — please try again'); }));
 

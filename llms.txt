@@ -219,6 +219,18 @@ https://slideline.co/#plan={'title':'Website_relaunch_status','items':[{'name':'
 
 For the same plan as a roadmap by quarter, end the link with &style=view:roadmap; for who is doing what, &style=view:team.
 
+Links can start with #via=share& or #via=file& (Slideline adds these to count how a link was opened). Read past them, and keep them or drop them; the link opens either way.
+
+## Files exported from Slideline
+
+Every PNG, PDF and PowerPoint that Slideline exports has its plan link inside it, and a small "made with slideline.co" in the bottom-right corner:
+
+    PNG         a text chunk with the keyword "Slideline"
+    PDF         the document's Keywords and Subject, and the link on the "made with slideline.co" text
+    PowerPoint  a custom document property named "Slideline", and the hyperlink on the "made with slideline.co" text
+
+If someone gives you one of these files and you can read its metadata or hyperlinks, take the link from there, edit it as above, and give back the new link. If you can only see the picture, ask them to drop the file onto https://slideline.co (or pick it in Import), which reopens the plan, and then to share its link with you. Images that went through chat or social apps, and screenshots, usually lose the link; the file as downloaded keeps it.
+
 ## If it doesn't open
 
 Slideline says "That plan link couldn't be read" when the JSON is invalid or the link was cut short. Check that the JSON parses, that every quote is closed, and that the person received the whole link.
