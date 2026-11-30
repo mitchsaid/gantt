@@ -409,7 +409,7 @@ function teamScene(state, opts) {
   items.push({ t: 'line', x1: pad, y1: y, x2: W - pad, y2: y, stroke: f.gridStrong, sw: 1.2 });
   const RED = '#d92d20', GREEN = '#1f9d55';
   const clashOn = S.teamClash !== false, freeOn = S.teamFree !== false;
-  const geo = [];
+  const geo = [], fg = []; // fg: the bars, drawn after the week lines so the lines run behind them
   const weekday = d => dow(d) < 5;
   let clashTotal = 0;
   lanes.forEach((l, li) => {
@@ -460,6 +460,7 @@ function teamScene(state, opts) {
     else if (free) bits.push(`${free} free ${free === 1 ? 'week' : 'weeks'}`);
     items.push({ t: 'text', x: lx, y: cy + nameS * 0.75, text: fitText(bits.join(' · '), lw, subS, clashes.length ? 600 : 500, font), size: subS, weight: clashes.length ? 600 : 500, fill: clashes.length ? RED : muted, anchor: 'start' });
     // the bars
+    const barsAt = items.length;
     placed.forEach(({ n, s, incoming }) => {
       const bx = X(n.start), bw = Math.max(6, (n.end - n.start + 1) * ppd - 2), by = top + lanePad + s * (barH + vgap), col = f.colorOf(n), r = f.radius(barH);
       const clash = clashes.some(c => c.s <= n.end && c.e >= n.start);
@@ -472,6 +473,7 @@ function teamScene(state, opts) {
       f.outlines.push({ id: n.row.id, kind: 'task', x: bx - 3, y: by - 3, w: bw + 6, h: barH + 6, r: r + 3 });
       if (!incoming) items.push({ t: 'rect', x: bx, y: by, w: bw, h: barH, hit: true, role: 'tm-bar', id: n.row.id });
     });
+    fg.push(...items.splice(barsAt));
     geo.push({ key: l.key, name: l.name, y: top, h: laneH });
     if (drag && drag.to === l.key && drag.from !== l.key) items.push({ t: 'rect', x: pad, y: top, w: W - 2 * pad, h: laneH, r: 6, fill: SEL_RING, opacity: 0.07, stroke: SEL_RING, sw: 1.5, ui: true });
     y += laneH;
@@ -483,6 +485,7 @@ function teamScene(state, opts) {
     const mx = X(f.ref + 0.5), mc = S.markerColor || mix(f.palette[Math.min(1, f.palette.length - 1)], text, 0.12);
     items.push({ t: 'line', x1: mx, y1: gridTop - 4, x2: mx, y2: y, stroke: mc, sw: 1.5, dash: [4, 3] });
   }
+  items.push(...fg);
   // the bar being dragged, under the pointer
   if (drag && drag.to == null && drag.dy) {
     const n = info.find(x => x.row.id === drag.id);
