@@ -263,6 +263,7 @@ function renderChart() {
   if (drag && drag.dropBox && drag.dropY != null) o.dropBox = drag.dropBox;
   if (vdrag && vdrag.rm) o.rm = vdrag.rm;
   if (vdrag && vdrag.team) o.team = vdrag.team;
+  if (vdrag && vdrag.span) o.teamSpan = vdrag.span;
   scene = buildScene(state, o);
   syncViewbar();
   svg.setAttribute('viewBox', `0 0 ${scene.w} ${scene.h}`);
@@ -1198,7 +1199,7 @@ const DESIGN = [
     { k: 'rmOwners', type: 'toggle', label: 'Owners', kw: 'roadmap assignees people' },
     { k: 'rmStatus', type: 'toggle', label: 'Status dots', kw: 'roadmap rag health' },
     { k: 'rmProgress', type: 'toggle', label: 'Progress bars', kw: 'roadmap percent complete' },
-    { k: '_rmNote', type: 'note', label: 'Drag a card to another column, or up and down to reorder it (the plan’s order follows), or select one and press ← →. Click a selected card’s name to rename it. Until it is moved, a card sits where its dates put it: started → Now, starting within three months → Next, after that → Later. Dates stay in the Gantt.' },
+    { k: '_rmNote', type: 'note', label: 'The columns are for the roadmap only: moving a card never changes its dates. Until you move it, a card sits where its dates put it (started → Now, starting within three months → Next, after that → Later); one you moved says “placed by hand”, and dropping it back where its dates belong lets them decide again. Drag cards up and down to reorder them (the plan’s order follows), or select one and press ← →. Click a selected card or task name to rename it; + Add task on the selected card and + Add under a column make new ones, ready to name.' },
   ]],
   ['statusview', 'Status update', [
     { k: 'stAuto', type: 'toggle', label: 'Fill “Next 2 weeks” from the plan', kw: 'status next steps automatic upcoming' },
@@ -1208,7 +1209,7 @@ const DESIGN = [
   ['team', 'Team', [
     { k: 'teamClash', type: 'toggle', label: 'Flag double-booking', kw: 'team clash overlap overallocated conflict' },
     { k: 'teamFree', type: 'toggle', label: 'Shade free weeks', kw: 'team availability capacity idle' },
-    { k: '_tmNote', type: 'note', label: 'One row per person, from each task’s assignees. Drag a bar to someone else’s row to hand it over; its dates stay as they are. Weekends never count as a clash.' },
+    { k: '_tmNote', type: 'note', label: 'One row per person, from each task’s assignees. Drag a bar to someone else’s row to hand it over, or drag either end of it to change its dates. Click a selected bar to rename it. Weekends never count as a clash.' },
   ]],
   ['timeline', 'Timeline', [
     { type: 'head', label: 'Scale' },
@@ -4018,9 +4019,9 @@ if (lookbar) {
 const inView = () => viewOf(state.settings) !== 'gantt';
 const VIEW_HINTS = {
   gantt: '',
-  roadmap: 'Drag cards between columns or up and down · click a selected card’s name to rename it',
+  roadmap: 'Columns group the roadmap only: moving a card never changes its dates · click a selected name to rename it',
   status: 'Click a dot to change health · click Next 2 weeks or Risks to type them',
-  team: 'Drag a bar to someone else’s row to hand it over · click a selected bar for its details',
+  team: 'Drag a bar to someone else’s row to hand it over, or its ends to change its dates · click a selected bar to rename it',
 };
 let vdrag = null;
 function syncViewbar() {
@@ -4029,7 +4030,7 @@ function syncViewbar() {
   if (!bar) return;
   $$('[data-view]', bar).forEach(b => { const on = b.dataset.view === v; b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); });
   const h = $('#view-hint');
-  if (h && h.textContent !== VIEW_HINTS[v]) h.textContent = VIEW_HINTS[v];
+  if (h && h.textContent !== VIEW_HINTS[v]) { h.textContent = VIEW_HINTS[v]; h.title = VIEW_HINTS[v]; }
 }
 function setView(v) {
   if (!VIEWS.includes(v) || viewOf(state.settings) === v) return;
@@ -4051,16 +4052,35 @@ const chartPt = e => { const b = svg.getBoundingClientRect(), k = scene.w / b.wi
 const hitEl = (role, id) => $(`#chart [data-role="${role}"][data-id="${CSS.escape(id)}"]`);
 /** rename in place, where the name is drawn (a card or a status line); elsewhere through the item's popover */
 function viewEditName(id) {
-  const el = hitEl('rm-name', id) || hitEl('st-name', id), r = state.rows[rowIndex(id)];
+  const big = hitEl('rm-name', id) || hitEl('st-name', id), el = big || hitEl('rm-task', id) || hitEl('tm-bar', id), r = state.rows[rowIndex(id)];
   if (!r) return;
-  if (el) {
-    const rect = el.getBoundingClientRect(), s = rect.width ? svg.getBoundingClientRect().width / scene.w : 1;
-    inlineEdit({ left: rect.left, top: rect.top, width: rect.width, height: rect.height }, r.name, Math.max(12, scene.fs * 1.02 * s), 700, v => { r.name = v; renderChart(); renderOutline(); });
-    return;
+  if (!el) { focusName(id, true); return; } // not drawn in this view: the Plan panel has it
+  const rect = el.getBoundingClientRect(), s = svg.getBoundingClientRect().width / scene.w;
+  inlineEdit({ left: rect.left, top: rect.top, width: rect.width, height: rect.height }, r.name, Math.max(12, scene.fs * (big ? 1.02 : 0.9) * s), big ? 700 : 500, v => { r.name = v; renderChart(); renderOutline(); });
+}
+/** Roadmap: a new task at the end of a card, or a new card at the foot of a column, named straight away */
+function roadmapAdd(kind, id) {
+  commit();
+  const rows = state.rows, ref = viewRefDay(state.settings), info = derive(rows);
+  let row;
+  if (kind === 'task') {
+    const i = rowIndex(id);
+    if (i < 0) return;
+    const n = info[i], end = blockEnd(rows, i), last = n.hasKids ? Math.max(...descendants(info, n).filter(c => !c.hasKids).map(c => c.end)) : n.end;
+    row = newRow({ level: 1, name: 'New task', start: last + 1, end: last + 1 + Math.max(0, defaultTaskDays() - 1) });
+    rows.splice(end, 0, row);
+  } else {
+    const col = id.replace(/^col:/, ''), inCol = info.filter(n => n.level === 0 && !n.milestone && bucketOf(n, ref) === col);
+    const start = col === 'now' ? mondayOf(ref) : col === 'next' ? mondayOf(ref) + 28 : mondayOf(ref) + 119;
+    row = newRow({ level: 0, name: 'New item', start, end: start + Math.max(0, defaultTaskDays() - 1) });
+    if (datesBucket({ row, start: row.start }, ref) !== col) row.bucket = col;
+    const at = inCol.length ? blockEnd(rows, rowIndex(inCol[inCol.length - 1].row.id)) : rows.length;
+    rows.splice(at, 0, row);
   }
-  const bar = hitEl('tm-bar', id);
-  if (bar) { openPop('row', bar.getBoundingClientRect(), id); const inp = $('#pop-name'); if (inp) { inp.focus(); inp.select(); } return; }
-  focusName(id, true); // not drawn in this view: the Plan panel has it
+  normalizeLevels(rows);
+  sel = row.id; multi = new Set();
+  commit(); refresh();
+  viewEditName(row.id);
 }
 /** Status: click the dot to step through the plan's statuses, best to worst, then none */
 function cycleHealth(id) {
@@ -4100,7 +4120,9 @@ function roadmapDrop(id, col, index) {
   if (i < 0) return;
   const ref = viewRefDay(state.settings), info = derive(rows);
   const others = info.filter(n => n.level === 0 && !n.milestone && n.row.id !== id && bucketOf(n, ref) === col).map(n => n.row.id);
-  rows[i].bucket = col;
+  const n = info[i], was = bucketOf(n, ref);
+  if (datesBucket(n, ref) === col) delete rows[i].bucket; else rows[i].bucket = col; // back where its dates put it: the dates decide again
+  if (was !== col) toast(`“${rows[i].name || 'Untitled'}” is in ${BUCKETS.find(b => b[0] === col)[1]} on the roadmap — its dates haven’t changed${rows[i].bucket ? ` (by its dates it would be in ${BUCKETS.find(b => b[0] === datesBucket(n, ref))[1]})` : ''}`);
   const block = rows.splice(i, blockEnd(rows, i) - i);
   let at = Math.min(i, rows.length);
   if (index < others.length) at = rowIndex(others[index]);
@@ -4144,10 +4166,16 @@ svg.addEventListener('pointerdown', e => {
   if (e.button || !e.isPrimary || pinch) return;
   const t = e.target.closest('[data-role]'), role = t && t.dataset.role, id = (t && t.dataset.id) || null;
   if (!t || role === 'rm-col') { if (sel && !selecting) select(null); return; }
+  if (role === 'rm-add' || role === 'rm-addtask') { e.preventDefault(); vdrag = { role, id, x: e.clientX, y: e.clientY, p0: chartPt(e), moved: false, rect: t.getBoundingClientRect() }; return; }
   if (e.pointerType !== 'touch') e.preventDefault(); // a finger may still scroll the page
   if (document.activeElement && document.activeElement !== document.body) { commit(); document.activeElement.blur(); }
   vdrag = { role, id, x: e.clientX, y: e.clientY, p0: chartPt(e), moved: false, rect: t.getBoundingClientRect(), wasSel: !!id && sel === id && !multi.size, pid: e.pointerId, touch: e.pointerType === 'touch', mod: e.shiftKey ? 'range' : (e.ctrlKey || e.metaKey || selecting) ? 'toggle' : null };
-  if (role === 'rm-card' || role === 'rm-name' || role === 'tm-bar') vdrag.geo = scene.rm || scene.team;
+  if (role === 'rm-card' || role === 'rm-name' || role === 'tm-bar' || role === 'tm-l' || role === 'tm-r') vdrag.geo = scene.rm || scene.team;
+  if (role === 'rm-task') { // a task line drags its card
+    const p0 = vdrag.p0, o = scene.outlines.find(x => x.kind === 'area' && p0.x >= x.x && p0.x <= x.x + x.w && p0.y >= x.y && p0.y <= x.y + x.h);
+    if (o) { vdrag.geo = scene.rm; vdrag.dragId = o.id; }
+  }
+  if (role === 'tm-l' || role === 'tm-r') { const r = state.rows[rowIndex(id)]; vdrag.orig = r ? { s: r.start, e: r.end } : null; vdrag.span = scene.team.span; }
 }, true);
 svg.addEventListener('pointermove', e => {
   if (!inView()) return;
@@ -4171,12 +4199,18 @@ svg.addEventListener('pointermove', e => {
     if (d.touch && !d.wasSel) { vdrag = null; return; } // a finger drags only what is already selected; otherwise it scrolls
     d.moved = true; closePop(); hover = null; hoverKey = ''; svg.classList.add('dragging');
     try { svg.setPointerCapture(d.pid); } catch (err) { /* ignore */ }
-    const o = scene.outlines.filter(x => x.id === d.id);
+    const o = scene.outlines.filter(x => x.id === (d.dragId || d.id));
     const own = o.find(x => d.p0.y >= x.y && d.p0.y <= x.y + x.h) || o[0];
     d.x0 = own ? own.x + 3 : 0; d.y0 = own ? own.y + 3 : 0;
     if (v === 'team') { const l = laneAt(d.p0.y); d.from = l ? l.key : null; }
   }
-  if (v === 'roadmap') { const tg = roadmapTarget(d.geo, p, d.id); d.rm = { id: d.id, col: tg.col, index: tg.index, dx: p.x - d.p0.x, dy: p.y - d.p0.y, x0: d.x0, y0: d.y0 }; }
+  if (d.orig) { // the end of a team bar: its dates, by whole days
+    const r = state.rows[rowIndex(d.id)], k = Math.round((p.x - d.p0.x) / d.geo.ppd);
+    if (!r) return;
+    if (d.role === 'tm-l') r.start = Math.min(d.orig.s + k, d.orig.e); else r.end = Math.max(d.orig.e + k, d.orig.s);
+    renderChart(); return;
+  }
+  if (v === 'roadmap') { const did = d.dragId || d.id, tg = roadmapTarget(d.geo, p, did); d.rm = { id: did, col: tg.col, index: tg.index, dx: p.x - d.p0.x, dy: p.y - d.p0.y, x0: d.x0, y0: d.y0 }; }
   else if (v === 'team') {
     const l = d.geo.lanes.find(x => p.y >= x.y && p.y < x.y + x.h);
     d.team = { id: d.id, from: d.from, to: l && l.key !== d.from ? l.key : null, dy: p.y - d.p0.y, y0: d.y0 };
@@ -4191,9 +4225,10 @@ svg.addEventListener('pointerup', e => {
   svg.classList.remove('dragging');
   if (!d) return;
   if (d.moved) {
-    if (d.rm) roadmapDrop(d.id, d.rm.col, d.rm.index);
+    if (d.rm) roadmapDrop(d.rm.id, d.rm.col, d.rm.index);
     else if (d.team && d.team.to != null) reassign(d.id, d.from, d.team.to);
-    if (sel !== d.id) { sel = d.id; multi = new Set(); }
+    const did = d.dragId || d.id;
+    if (sel !== did) { sel = did; multi = new Set(); }
     commit(); refresh();
     return;
   }
@@ -4205,9 +4240,10 @@ svg.addEventListener('pointerup', e => {
   if (role === 'st-next') { select(id, { quiet: true }); editViewText(id, 'nextSteps', d.rect); return; }
   if (role === 'st-risks') { select(id, { quiet: true }); editViewText(id, 'risks', d.rect); return; }
   if (role === 'st-progress') { select(id, { quiet: true }); editViewProgress(id, d.rect); return; }
-  if ((role === 'rm-name' || role === 'st-name') && d.wasSel) { viewEditName(id); return; }
+  if (role === 'rm-addtask') { roadmapAdd('task', id); return; }
+  if (role === 'rm-add') { roadmapAdd('card', id); return; }
+  if ((role === 'rm-name' || role === 'st-name' || role === 'rm-task' || role === 'tm-bar' || role === 'tm-l' || role === 'tm-r') && d.wasSel) { viewEditName(id); return; }
   if (role === 'rm-card' && d.wasSel) { openPop('row', d.rect, id, d.x - 60); return; }
-  if (role === 'tm-bar' && d.wasSel) { openPop('row', d.rect, id, d.x - 60); return; }
   select(id);
 }, true);
 svg.addEventListener('pointercancel', e => {

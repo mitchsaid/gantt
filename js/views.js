@@ -18,7 +18,10 @@ const viewRefDay = S => (S && S.todayDate != null ? S.todayDate : todayDay());
 const NEXT_DAYS = 14; // "next 2 weeks"
 /** where a top-level item sits on the roadmap: where it was put, or by its dates (started → Now, within ~3 months → Next, else Later) */
 function bucketOf(n, ref) {
-  if (BUCKET_IDS.includes(n.row.bucket)) return n.row.bucket;
+  return BUCKET_IDS.includes(n.row.bucket) ? n.row.bucket : datesBucket(n, ref);
+}
+/** the column an item's dates suggest */
+function datesBucket(n, ref) {
   if (n.start <= ref) return 'now';
   return n.start <= ref + 91 ? 'next' : 'later';
 }
@@ -144,13 +147,17 @@ function roadmapScene(state, opts) {
     const kids = showTasks ? n.kids.map(k => info[k]) : [], maxK = 5, shownK = kids.length > maxK ? kids.slice(0, maxK - 1) : kids;
     const prog = showProg && n.progress != null ? Math.round(n.progress) : null;
     const nameLH = Math.round(nameS * 1.3), lineLH = Math.round(lineS * 1.55);
+    const adds = f.live && f.sel.has(n.row.id) && !(drag && drag.id === n.row.id); // the selected card takes a new task
+    const pinned = f.live && BUCKET_IDS.includes(n.row.bucket);
     let h = cp + name.length * nameLH;
     if (owners.length) h += lineLH;
     if (kids.length) h += 6 + (shownK.length + (kids.length > shownK.length ? 1 : 0)) * lineLH;
     if (prog != null) h += 14;
+    if (adds) h += (kids.length ? 0 : 6) + lineLH;
+    if (pinned) h += Math.round(lineS * 0.9);
     h += cp;
     const draw = (x, y, ghost) => {
-      const out = [], col = f.colorOf(n), r = Math.min(10, f.radius(40) + 2);
+      const out = [], hits = [], col = f.colorOf(n), r = Math.min(10, f.radius(40) + 2);
       if (ghost) out.push({ t: 'rect', x: x + 2, y: y + 5, w: cardW, h, r, fill: '#0f172a', opacity: 0.12 });
       out.push({ t: 'rect', x, y, w: cardW, h, r, fill: f.lightText ? mix(surface, '#ffffff', 0.06) : '#ffffff', stroke: mix(text, surface, 0.86), sw: 1 });
       out.push({ t: 'rect', x: x + 1, y: y + 1, w: stripe + 4, h: h - 2, r: Math.max(2, r - 1), fill: col });
@@ -166,6 +173,8 @@ function roadmapScene(state, opts) {
           if (c.milestone) out.push({ t: 'diamond', cx: x + tx + 3.5, cy: my, r: 4.5, fill: mix(text, surface, 0.35) });
           else out.push({ t: 'rect', x: x + tx + 1, y: my - 2.5, w: 5, h: 5, r: 2.5, fill: mix(col, surface, 0.15) });
           out.push({ t: 'text', x: x + tx + 14, y: my, text: fitText(f.nameOf(c), cardW - tx - cp - 14, lineS, 500, font), size: lineS, weight: 500, fill: mix(text, surface, 0.2), anchor: 'start' });
+          if (!ghost && f.sel.has(c.row.id)) out.push(...ringItems({ x: x + tx + 8, y: cy + 1, w: cardW - tx - cp - 4, h: lineLH - 2, r: 5 }, SEL_RING, 1.5));
+          hits.push({ t: 'rect', x: x + tx + 8, y: cy, w: cardW - tx - cp - 8, h: lineLH, hit: true, role: 'rm-task', id: c.row.id });
           cy += lineLH;
         });
         if (kids.length > shownK.length) { out.push({ t: 'text', x: x + tx + 14, y: cy + lineLH / 2, text: `+${kids.length - shownK.length} more`, size: lineS, weight: 500, fill: faint, anchor: 'start' }); cy += lineLH; }
@@ -175,10 +184,18 @@ function roadmapScene(state, opts) {
         out.push({ t: 'rect', x: x + tx, y: by, w: bw, h: 5, r: 2.5, fill: mix(text, surface, 0.9) });
         if (prog > 0) out.push({ t: 'rect', x: x + tx, y: by, w: Math.max(5, bw * prog / 100), h: 5, r: 2.5, fill: col });
         out.push({ t: 'text', x: x + cardW - cp, y: by + 2.5, text: prog + '%', size: lineS - 1, weight: 600, fill: muted, anchor: 'end' });
+        cy += 14;
       }
+      if (adds) {
+        if (!kids.length) cy += 6;
+        out.push({ t: 'text', x: x + tx + 14, y: cy + lineLH / 2, text: '+ Add task', size: lineS, weight: 600, fill: SEL_RING, anchor: 'start', ui: true });
+        hits.push({ t: 'rect', x: x + tx + 8, y: cy, w: f.M('+ Add task', lineS, 600) + 14, h: lineLH, hit: true, role: 'rm-addtask', id: n.row.id });
+        cy += lineLH;
+      }
+      if (pinned) out.push({ t: 'text', x: x + cardW - cp, y: y + h - cp / 2 - lineS * 0.45, text: 'placed by hand', size: Math.round(lineS * 0.75), weight: 500, fill: faint, anchor: 'end', ui: true });
       if (ghost) out.forEach(it => { it.ui = true; });
       items.push(...out);
-      return { x, y, w: cardW, h, r };
+      return { x, y, w: cardW, h, r, hits: ghost ? [] : hits };
     };
     return { n, h, draw };
   };
@@ -201,7 +218,7 @@ function roadmapScene(state, opts) {
     });
     if (hole === c.list.length) { g.hole = y; y += dragged.h + cardGap; }
     g.y1 = y;
-    bottom = Math.max(bottom, y + inset - cardGap);
+    bottom = Math.max(bottom, y + inset - cardGap + (f.live ? Math.round(fs * 2.2) : 0));
     geo.push(g);
   });
   const colBottom = Math.max(bottom, top + headH + 90);
@@ -218,8 +235,14 @@ function roadmapScene(state, opts) {
       f.outlines.push({ id: cd.id, kind: 'area', x: b.x - 3, y: b.y - 3, w: b.w + 6, h: b.h + 6, r: b.r + 3 });
       items.push({ t: 'rect', x: b.x, y: b.y, w: b.w, h: b.h, hit: true, role: 'rm-card', id: cd.id });
       items.push({ t: 'rect', x: b.x + 14, y: b.y + cp - 4, w: b.w - 28, h: Math.round(nameS * 1.3) + 8, hit: true, role: 'rm-name', id: cd.id });
+      items.push(...b.hits);
       delete cd.L;
     });
+    if (f.live && !drag) { // a new card at the foot of the column
+      const ay = g.y1 - cardGap + 8, as = Math.round(fs * 0.9);
+      items.push({ t: 'text', x: g.x + inset + 4, y: ay + as, text: '+ Add', size: as, weight: 600, fill: faint, anchor: 'start', ui: true });
+      items.push({ t: 'rect', x: g.x + inset, y: ay, w: f.M('+ Add', as, 600) + 12, h: as * 2, hit: true, role: 'rm-add', id: 'col:' + g.id });
+    }
     items.push({ t: 'rect', x: g.x, y: top, w: colW, h: headH, hit: true, role: 'rm-col', id: 'col:' + g.id });
   });
   if (dragged) dragged.draw(drag.x0 + drag.dx, drag.y0 + drag.dy, true);
@@ -370,7 +393,8 @@ function statusScene(state, opts) {
 function teamScene(state, opts) {
   const f0 = { S: state.settings };
   const info0 = derive(state.rows), work0 = info0.filter(n => !n.hasKids && !n.milestone);
-  const span = work0.length ? [mondayOf(Math.min(...work0.map(n => n.start))), Math.max(...work0.map(n => n.end))] : null;
+  let span = work0.length ? [mondayOf(Math.min(...work0.map(n => n.start))), Math.max(...work0.map(n => n.end))] : null;
+  if (span && opts.teamSpan) span = [Math.min(span[0], opts.teamSpan[0]), Math.max(span[1], opts.teamSpan[1])]; // resizing: the weeks hold still
   const fmtOpt = { f: 'text', o: f0.S.dateOrder || 'dmy' };
   const f = viewFrame(state, opts, span ? `Team · who is on what, ${fmtDate(span[0], fmtOpt)} – ${fmtDate(span[1], fmtOpt)}` : 'Team');
   const { S, info, items, W, pad, fs, M, font, text, muted, faint, surface } = f;
@@ -389,7 +413,7 @@ function teamScene(state, opts) {
   });
   if (byKey.has('')) lanes.push(byKey.get(''));
   const drag = opts.team || null; // { id, from, to, dy, y0 } while a bar is dragged to someone else
-  const s0 = span[0], e0 = span[1], weeks = Math.max(1, Math.ceil((e0 - s0 + 1) / 7));
+  const s0 = mondayOf(span[0]), e0 = span[1], weeks = Math.max(1, Math.ceil((e0 - s0 + 1) / 7));
   const nameS = Math.round(fs * 0.98 * 2) / 2, subS = Math.round(fs * 0.8 * 2) / 2, av = Math.round(fs * 1.9);
   const labelW = clamp(Math.max(...lanes.map(l => Math.max(M(l.name || 'Unassigned', nameS, 700), M('12 tasks · 10 free weeks', subS, 600)))) + av + 30, 170, W * 0.26);
   const gx = pad + labelW, gw = W - pad - gx, colW = gw / weeks, ppd = gw / (weeks * 7);
@@ -471,7 +495,10 @@ function teamScene(state, opts) {
       if (room > 18) items.push({ t: 'text', x: bx + pad2, y: by + barH / 2, text: fitText(f.nameOf(n), room, subS, 600, font), size: subS, weight: 600, fill: onColor(col), anchor: 'start' });
       if (f.sel.has(n.row.id)) f.ring(bx, by, bw, barH, r);
       f.outlines.push({ id: n.row.id, kind: 'task', x: bx - 3, y: by - 3, w: bw + 6, h: barH + 6, r: r + 3 });
-      if (!incoming) items.push({ t: 'rect', x: bx, y: by, w: bw, h: barH, hit: true, role: 'tm-bar', id: n.row.id });
+      if (!incoming) {
+        items.push({ t: 'rect', x: bx, y: by, w: bw, h: barH, hit: true, role: 'tm-bar', id: n.row.id });
+        if (f.live && bw >= 20) { const g = Math.min(9, bw / 4); items.push({ t: 'rect', x: bx - 3, y: by, w: g + 3, h: barH, hit: true, role: 'tm-l', id: n.row.id }, { t: 'rect', x: bx + bw - g, y: by, w: g + 3, h: barH, hit: true, role: 'tm-r', id: n.row.id }); }
+      }
     });
     fg.push(...items.splice(barsAt));
     geo.push({ key: l.key, name: l.name, y: top, h: laneH });
@@ -501,5 +528,5 @@ function teamScene(state, opts) {
   if (clashOn && clashTotal) key(mix(RED, surface, 0.86), 'Double-booked: two tasks at once');
   if (freeOn) key(mix(GREEN, surface, 0.91), 'Free week');
   y += 18;
-  return f.finish(y, { team: { lanes: geo, barH, lanePad, vgap } });
+  return f.finish(y, { team: { lanes: geo, barH, lanePad, vgap, ppd, span: [s0, e0] } });
 }

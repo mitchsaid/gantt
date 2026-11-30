@@ -45,6 +45,28 @@ const { chromium } = require('playwright');
   await p.mouse.click(nb.x, nb.y); await p.waitForTimeout(150); await p.mouse.click(nb.x, nb.y); await p.waitForTimeout(150);
   await p.keyboard.press('Control+a'); await p.keyboard.type('Build & test'); await p.keyboard.press('Enter'); await p.waitForTimeout(200);
   console.log('renamed on the card:', await p.evaluate(id => state.rows.find(r => r.id === id).name, build));
+  // a task line: click selects it, a second click renames it
+  const cms = await idOf('CMS & integrations'), tl = await box('rm-task', cms);
+  await p.mouse.click(tl.x, tl.y); await p.waitForTimeout(150); await p.mouse.click(tl.x, tl.y); await p.waitForTimeout(150);
+  await p.keyboard.press('Control+a'); await p.keyboard.type('CMS setup'); await p.keyboard.press('Enter'); await p.waitForTimeout(200);
+  console.log('task renamed on the card:', await p.evaluate(id => state.rows.find(r => r.id === id).name, cms));
+  if (await p.evaluate(id => state.rows.find(r => r.id === id).name, cms) !== 'CMS setup') fail('task rename');
+  // + Add task on the selected card: the new task's name is ready to type
+  const bc = await box('rm-card', build); await p.mouse.click(bc.x, bc.t + 8); await p.waitForTimeout(150);
+  const add = await box('rm-addtask', build); if (!add) fail('no + Add task on the selected card');
+  await p.mouse.click(add.x, add.y); await p.waitForTimeout(200);
+  await p.keyboard.type('Load testing'); await p.keyboard.press('Enter'); await p.waitForTimeout(200);
+  const added = await p.evaluate(id => { const i = state.rows.findIndex(r => r.id === id), e = blockEnd(state.rows, i); return state.rows.slice(i + 1, e).map(r => r.name).pop(); }, build);
+  console.log('added to Build:', added);
+  if (added !== 'Load testing') fail('add task');
+  // + Add at the foot of Later: a new card, named straight away
+  const al = await box('rm-add', 'col:later'); await p.mouse.click(al.x, al.y); await p.waitForTimeout(200);
+  await p.keyboard.type('Mobile app'); await p.keyboard.press('Enter'); await p.waitForTimeout(200);
+  console.log('Later now holds:', await p.evaluate(() => scene.rm.cols.find(c => c.id === 'later').cards.map(cd => state.rows.find(r => r.id === cd.id).name).join(', ')));
+  // a card dropped back in the column its dates suggest is placed by its dates again
+  const lb2 = await box('rm-card', launch), nowC = cols.find(c => c.id === 'next');
+  await drag(lb2, svgL + nowC.x * k, lb2.y);
+  console.log('Launch back in Next, bucket:', await p.evaluate(id => String(state.rows.find(r => r.id === id).bucket), launch), '| toast:', await p.evaluate(() => document.querySelector('#toast').textContent));
   await p.screenshot({ path: 'views-roadmap.png' });
 
   // status: health dot, next steps, risks
@@ -77,6 +99,18 @@ const { chromium } = require('playwright');
   const clashes = await p.evaluate(() => scene.items.filter(i => i.t === 'text' && /clash/.test(i.text)).map(i => i.text));
   console.log('clash notes:', clashes.join(' | '));
   await p.screenshot({ path: 'views-team.png' });
+
+  // a selected bar: click to rename, drag its end to change its length
+  const vb2 = await box('tm-bar', vd);
+  await p.mouse.click(vb2.x, vb2.y); await p.waitForTimeout(150); await p.mouse.click(vb2.x, vb2.y); await p.waitForTimeout(150);
+  await p.keyboard.press('Control+a'); await p.keyboard.type('Visual design v2'); await p.keyboard.press('Enter'); await p.waitForTimeout(200);
+  const before = await p.evaluate(id => state.rows.find(r => r.id === id), vd);
+  const re = await box('tm-r', vd), ppdPx = await p.evaluate(() => scene.team.ppd) * k;
+  await p.mouse.move(re.x, re.y); await p.mouse.down(); await p.mouse.move(re.x + 10, re.y, { steps: 3 }); await p.mouse.move(re.x + ppdPx * 7, re.y, { steps: 6 }); await p.mouse.up(); await p.waitForTimeout(200);
+  const after = await p.evaluate(id => state.rows.find(r => r.id === id), vd);
+  console.log('team bar:', before.name, '→', after.name, '| end moved by', after.end - before.end, 'days, start by', after.start - before.start);
+  if (after.name !== 'Visual design v2' || after.end - before.end !== 7 || after.start !== before.start) fail('team rename / resize');
+  await p.keyboard.press('Control+z'); await p.keyboard.press('Control+z'); await p.waitForTimeout(150);
 
   // undo goes back through the view's edits
   await p.keyboard.press('Control+z'); await p.waitForTimeout(150);
