@@ -69,6 +69,8 @@ function sanitize(st) {
   }
   if (!STATUS[st.settings.projectStatus]) st.settings.projectStatus = '';
   if (!VIEWS.includes(st.settings.view)) st.settings.view = 'gantt';
+  if (st.settings.rmColumns !== 'custom') st.settings.rmColumns = 'quarters';
+  st.settings.rmRanges = (Array.isArray(st.settings.rmRanges) ? st.settings.rmRanges : []).filter(r => r && Number.isFinite(+r.from)).slice(0, 12).map((r, i) => { const f = Math.round(+r.from); return { name: String(r.name == null ? `Range ${i + 1}` : r.name).slice(0, 40), from: f, to: Math.max(f, Number.isFinite(+r.to) ? Math.round(+r.to) : f) }; });
   if (!['left', 'center', 'right'].includes(st.settings.barAlign)) st.settings.barAlign = 'left';
   st.settings.barDates = !!st.settings.barDates;
   if (st.settings.barDateKind !== 'duration') st.settings.barDateKind = 'dates';
@@ -102,7 +104,7 @@ function sanitize(st) {
     if (row.key === true) row.key = true; else delete row.key; // a key milestone
     if (row.blocked === true) row.blocked = true; else delete row.blocked; // flagged as blocked, with an optional reason for the legend
     if (typeof row.blockedNote === 'string' && row.blockedNote.trim()) row.blockedNote = row.blockedNote.slice(0, 140); else delete row.blockedNote;
-    if (!BUCKET_IDS.includes(row.bucket)) delete row.bucket; // Roadmap: the column it was put in (Now, Next, Later)
+    delete row.bucket; // an early roadmap kept a column by hand; the roadmap now goes by dates alone
     ['nextSteps', 'risks'].forEach(k => { if (typeof row[k] === 'string' && row[k].trim()) row[k] = row[k].slice(0, 300); else delete row[k]; }); // Status: typed lines
     row.deps = Array.isArray(row.deps) ? row.deps.map(String) : [];
     row.id = String(row.id);
@@ -1195,11 +1197,14 @@ const DESIGN = [
     { k: 'titleScale', type: 'seg', label: 'Title size', num: true, dep: 'showTitle', kw: 'heading font big small large', opts: [[0.8, 'Small'], [1, 'Regular'], [1.3, 'Large']], when: s => s.showTitle },
   ]],
   ['roadmap', 'Roadmap', [
+    { k: 'rmColumns', type: 'seg', label: 'Columns', kw: 'roadmap quarters ranges phases periods named custom windows', opts: [['quarters', 'Quarters'], ['custom', 'Named ranges']] },
+    { k: 'rmRanges', type: 'rmranges', label: 'Date ranges', sub: true, col: true, kw: 'roadmap custom named ranges phases periods add', when: s => s.rmColumns === 'custom' },
+    { k: 'rmDates', type: 'toggle', label: 'Dates on the cards', kw: 'roadmap start end span' },
     { k: 'rmTasks', type: 'toggle', label: 'Tasks on the cards', kw: 'roadmap card list items' },
     { k: 'rmOwners', type: 'toggle', label: 'Owners', kw: 'roadmap assignees people' },
     { k: 'rmStatus', type: 'toggle', label: 'Status dots', kw: 'roadmap rag health' },
     { k: 'rmProgress', type: 'toggle', label: 'Progress bars', kw: 'roadmap percent complete' },
-    { k: '_rmNote', type: 'note', label: 'The columns are for the roadmap only: moving a card never changes its dates. Until you move it, a card sits where its dates put it (started → Now, starting within three months → Next, after that → Later); one you moved says “placed by hand”, and dropping it back where its dates belong lets them decide again. Drag cards up and down to reorder them (the plan’s order follows), or select one and press ← →. Click a selected card or task name to rename it; + Add task on the selected card and + Add under a column make new ones, ready to name.' },
+    { k: '_rmNote', type: 'note', label: 'Each column is a window of dates, and a card sits in the one its start falls in. Dragging a card to another column moves its dates (and everything inside it) into that window, keeping their lengths; ← → do the same for the selected card, and Undo puts it back. Drag up and down to reorder (the plan’s order follows). Click a selected card or task name to rename it; + Add task on the selected card and + Add under a column make new ones, ready to name.' },
   ]],
   ['statusview', 'Status update', [
     { k: 'stAuto', type: 'toggle', label: 'Fill “Next 2 weeks” from the plan', kw: 'status next steps automatic upcoming' },
@@ -1368,6 +1373,7 @@ function buildDesign() {
       else if (c.type === 'info') html += `<p class="ctl-note" id="${c.id}" data-w="${c.k}"></p>`;
       else if (c.type === 'markercolor') html += `<div class="${cls}" data-w="${c.k}">${lbl}<div class="swatches mk-sw"></div></div>`;
       else if (c.type === 'note') html += `<p class="ctl-note" data-w="${c.k}">${c.label}</p>`;
+      else if (c.type === 'rmranges') html += `<div class="${cls}" data-w="${c.k}"><div class="rng-list" id="rng-list"></div><button class="btn ghost wide" data-act="rng-add">+ Add a range</button></div>`;
       else if (c.type === 'daysoff') html += `<div class="${cls}" data-w="${c.k}">${lbl}<div class="off-list" id="off-list"></div><div class="off-add"><input class="inp" type="date" min="1990-01-01" max="2100-12-31" id="off-from" aria-label="From"><input class="inp" type="date" min="1990-01-01" max="2100-12-31" id="off-to" aria-label="To (optional)" title="To (optional, for a range)"><input class="inp off-name" id="off-name" placeholder="Label (optional)" maxlength="40" autocomplete="off"><button class="btn ghost" data-act="off-add">Add</button></div></div>`;
       else if (c.type === 'button') html += `<div class="${cls}" data-w="${c.k}"><button class="btn ghost wide" data-act="${c.act}">${c.label}</button></div>`;
       else if (c.type === 'select') html += `<label class="${cls}" data-w="${c.k}">${lbl}<select class="inp"${c.col ? '' : ' style="width:170px"'} data-k="${c.k}">${c.opts.map(o => `<option value="${o[0]}">${o[1]}</option>`).join('')}</select></label>`;
@@ -1399,6 +1405,35 @@ function daysOffAction(btn) {
   ['#off-from', '#off-to', '#off-name'].forEach(q => { $(q, designEl).value = ''; });
   setSetting('daysOff', off.slice(0, 60));
 }
+/** the roadmap's named ranges: a name and two dates each, edited in place */
+function syncRanges() {
+  const list = $('#rng-list', designEl);
+  if (!list || list.contains(document.activeElement)) return; // not while one is being typed in
+  const rs = state.settings.rmRanges || [], sig = JSON.stringify(rs);
+  if (list.dataset.sig === sig) return;
+  list.dataset.sig = sig;
+  list.innerHTML = rs.map((r, i) => `<div class="rng-row"><input class="inp rng-name" data-rng="name" data-i="${i}" value="${esc(r.name)}" placeholder="Name" maxlength="40" aria-label="Range name"><input class="inp" type="date" min="1990-01-01" max="2100-12-31" data-rng="from" data-i="${i}" value="${dayToIso(r.from)}" aria-label="From"><input class="inp" type="date" min="1990-01-01" max="2100-12-31" data-rng="to" data-i="${i}" value="${dayToIso(r.to)}" aria-label="To"><button class="x-btn" data-act="rng-del" data-i="${i}" title="Remove" aria-label="Remove">✕</button></div>`).join('') || '<p class="ctl-note">No ranges yet: the roadmap shows quarters until you add one.</p>';
+}
+/** the quarters on screen as named ranges, to start editing from */
+function quartersAsRanges() {
+  const cards = derive(state.rows).filter(n => n.level === 0 && !n.milestone);
+  return roadmapColumns(Object.assign({}, state.settings, { rmColumns: 'quarters' }), cards).map(c => ({ name: c.name, from: c.a, to: c.b }));
+}
+function rangeAction(btn) {
+  const rs = (state.settings.rmRanges || []).map(r => Object.assign({}, r));
+  if (btn.dataset.act === 'rng-del') { rs.splice(+btn.dataset.i, 1); setSetting('rmRanges', rs); return; }
+  const last = rs[rs.length - 1], from = last ? last.to + 1 : mondayOf(viewRefDay(state.settings)), to = addMonths(from, 3) - 1;
+  rs.push({ name: `Phase ${rs.length + 1}`, from, to });
+  setSetting('rmRanges', rs.slice(0, 12));
+  setTimeout(() => { const inp = $$('#rng-list .rng-name', designEl).pop(); if (inp) { inp.focus(); inp.select(); } }, 30);
+}
+function rangeInput(t) {
+  const rs = (state.settings.rmRanges || []).map(r => Object.assign({}, r)), r = rs[+t.dataset.i];
+  if (!r) return;
+  if (t.dataset.rng === 'name') r.name = t.value.slice(0, 40);
+  else { const d = isoToDay(t.value); if (d == null || !plausibleDay(d)) return; r[t.dataset.rng] = d; if (r.to < r.from) return; }
+  setSetting('rmRanges', rs, true);
+}
 /** one line per section, shown when it is collapsed */
 function designSummary(id, S) {
   const cv = canvasOf(S);
@@ -1408,7 +1443,7 @@ function designSummary(id, S) {
   if (id === 'milestones') return [S.keyStrip ? 'key strip' : '', S.msLines ? 'guide lines' : '', S.msAlign && S.msAlign !== 'auto' ? 'at ' + ({ start: 'day start', middle: 'middle', end: 'day end' }[S.msAlign] || S.msAlign) : ''].filter(Boolean).join(' · ') || 'diamonds only';
   if (id === 'progress') return [S.todayLine ? 'date marker' : '', S.progress ? (S.progressSource === 'marker' ? 'progress to marker' : 'progress per bar') : '', S.daysLeft || S.planDaysLeft ? 'days left' : ''].filter(Boolean).join(' · ') || 'nothing on';
   if (id === 'status') return [S.showStatus ? 'status dots' : '', S.blockedWaiting || S.blockedLegend ? 'blocked' : '', S.showChanges ? 'baseline' : ''].filter(Boolean).join(' · ') || 'nothing on';
-  if (id === 'roadmap') return [S.rmTasks !== false ? 'tasks' : '', S.rmOwners !== false ? 'owners' : '', S.rmStatus !== false ? 'status' : '', S.rmProgress ? 'progress' : ''].filter(Boolean).join(' · ') || 'names only';
+  if (id === 'roadmap') return [S.rmColumns === 'custom' ? `${rmRangesOf(S).length} named ranges` : 'quarters', S.rmTasks !== false ? 'tasks' : '', S.rmOwners !== false ? 'owners' : '', S.rmStatus !== false ? 'status' : '', S.rmProgress ? 'progress' : ''].filter(Boolean).join(' · ') || 'names only';
   if (id === 'statusview') return [S.stAuto !== false ? 'next steps from the plan' : '', S.stOwners !== false ? 'owners' : ''].filter(Boolean).join(' · ') || 'as typed';
   if (id === 'team') return [S.teamClash !== false ? 'clashes' : '', S.teamFree !== false ? 'free weeks' : ''].filter(Boolean).join(' · ') || 'bars only';
   if (id === 'colour') return `<span class="gdots">${paletteOf(S).colors.slice(0, 7).map(c => `<i style="background:${c}"></i>`).join('')}</span>`;
@@ -1538,7 +1573,7 @@ function syncDesign() {
     const cv = scene.canvas, f = x => (Math.round(x * 100) / 100).toString();
     const ci = $('#canvas-info'), ti = $('#text-info');
     if (ci) { ci.textContent = scene.fixedPx && !scene.fits ? `⚠ Doesn't fit: the plan needs ${f(scene.needH / PX_PER_IN)} in of ${f(cv.h)} in. The options under the chart can make room — or use “Fit content”, remove rows, or pick a taller canvas.` : `${f(cv.w)} × ${f(cv.h)} in${scene.fixedPx ? '' : ' wide — height follows the plan'}`; ci.classList.toggle('warn', !!(scene.fixedPx && !scene.fits)); }
-    syncDaysOff();
+    syncDaysOff(); syncRanges();
     const de = $('#date-ex');
     if (de) de.textContent = `Example: ${fmtDate(toDay(2026, 11, 9), { f: S.dateFormat || 'text', o: S.dateOrder || 'dmy' })} — also used for milestone dates, the legend and the panels.`;
     const oi = $('#out-info');
@@ -1588,6 +1623,7 @@ function setSetting(k, v, soon) {
     if (v === 'marker') setTimeout(() => scrollToMarker(true), 60); // progress up to the marker: make sure the marker is on screen
     return;
   }
+  if (k === 'rmColumns' && v === 'custom' && !rmRangesOf(Object.assign({}, S, { rmColumns: 'custom' })).length) S.rmRanges = quartersAsRanges(); // start from the quarters on screen
   if (k === 'canvas' && v === 'custom') { const c = canvasOf(S); S.canvasW = Math.round(c.w * 100) / 100; S.canvasH = Math.round(c.h * 100) / 100; }
   if (k === 'textAuto' && v === false && scene) S.textPt = Math.round(scene.fs * 0.75 * 2) / 2; // start the override from what Auto was using
   if (k === 'rangeMode' && v === 'fixed' && (S.rangeStart == null || S.rangeEnd == null)) [S.rangeStart, S.rangeEnd] = autoSpan();
@@ -1606,6 +1642,8 @@ function setSetting(k, v, soon) {
   if (soon) commitSoon(); else commit();
 }
 designEl.addEventListener('click', e => {
+  const rngAct = e.target.closest('[data-act^="rng-"]');
+  if (rngAct) { rangeAction(rngAct); return; }
   const offAct = e.target.closest('[data-act^="off-"]');
   if (offAct) { daysOffAction(offAct); return; }
   const peBtn = e.target.closest('[data-pe]');
@@ -1631,6 +1669,7 @@ designEl.addEventListener('click', e => {
 designEl.addEventListener('input', e => {
   const t = e.target, k = t.dataset.k;
   if (markerColorEvent(e, 'input')) return;
+  if (t.dataset.rng) { rangeInput(t); return; }
   if (t.dataset.pehex != null) { const hex = parseColor(t.value); if (hex) peEdit(hex); return; }
   if (t.dataset.pecolor != null) { peEdit(t.value); return; }
   if (t.dataset.seed != null || t.dataset.seedpick != null) { const hex = parseColor(t.value); if (hex) applySeed(hex); return; }
@@ -4019,7 +4058,7 @@ if (lookbar) {
 const inView = () => viewOf(state.settings) !== 'gantt';
 const VIEW_HINTS = {
   gantt: '',
-  roadmap: 'Columns group the roadmap only: moving a card never changes its dates · click a selected name to rename it',
+  roadmap: 'Drag a card to another column to move its dates there · click a selected name to rename it',
   status: 'Click a dot to change health · click Next 2 weeks or Risks to type them',
   team: 'Drag a bar to someone else’s row to hand it over, or its ends to change its dates · click a selected bar to rename it',
 };
@@ -4070,10 +4109,10 @@ function roadmapAdd(kind, id) {
     row = newRow({ level: 1, name: 'New task', start: last + 1, end: last + 1 + Math.max(0, defaultTaskDays() - 1) });
     rows.splice(end, 0, row);
   } else {
-    const col = id.replace(/^col:/, ''), inCol = info.filter(n => n.level === 0 && !n.milestone && bucketOf(n, ref) === col);
-    const start = col === 'now' ? mondayOf(ref) : col === 'next' ? mondayOf(ref) + 28 : mondayOf(ref) + 119;
+    const col = (scene.rm ? scene.rm.cols : []).find(c => 'col:' + c.id === id), cards = info.filter(n => n.level === 0 && !n.milestone);
+    const inCol = col ? cards.filter(n => columnOf(n, scene.rm.cols).id === col.id) : [];
+    const start = col && col.a != null ? (ref >= col.a && ref <= col.b ? ref : col.a) : mondayOf(ref);
     row = newRow({ level: 0, name: 'New item', start, end: start + Math.max(0, defaultTaskDays() - 1) });
-    if (datesBucket({ row, start: row.start }, ref) !== col) row.bucket = col;
     const at = inCol.length ? blockEnd(rows, rowIndex(inCol[inCol.length - 1].row.id)) : rows.length;
     rows.splice(at, 0, row);
   }
@@ -4118,11 +4157,13 @@ function editViewProgress(id, rect) {
 function roadmapDrop(id, col, index) {
   const rows = state.rows, i = rowIndex(id);
   if (i < 0) return;
-  const ref = viewRefDay(state.settings), info = derive(rows);
-  const others = info.filter(n => n.level === 0 && !n.milestone && n.row.id !== id && bucketOf(n, ref) === col).map(n => n.row.id);
-  const n = info[i], was = bucketOf(n, ref);
-  if (datesBucket(n, ref) === col) delete rows[i].bucket; else rows[i].bucket = col; // back where its dates put it: the dates decide again
-  if (was !== col) toast(`“${rows[i].name || 'Untitled'}” is in ${BUCKETS.find(b => b[0] === col)[1]} on the roadmap — its dates haven’t changed${rows[i].bucket ? ` (by its dates it would be in ${BUCKETS.find(b => b[0] === datesBucket(n, ref))[1]})` : ''}`);
+  const info = derive(rows), cols = scene.rm.cols, to = cols.find(c => c.id === col), n = info[i];
+  const others = info.filter(x => x.level === 0 && !x.milestone && x.row.id !== id && columnOf(x, cols).id === col).map(x => x.row.id);
+  const d = shiftInto(n, columnOf(n, cols), to);
+  if (d) { // the card and everything in it move together, keeping their lengths
+    rows.slice(i, blockEnd(rows, i)).forEach(r => { r.start += d; r.end += d; }); // a baseline keeps the dates it had
+    toast(`“${rows[i].name || 'Untitled'}” moved to ${to.name}: now ${fmtDate(n.start + d)} – ${fmtDate(n.end + d)} (${d > 0 ? 'later' : 'earlier'} by ${spanWords(d)}). Undo puts it back.`);
+  }
   const block = rows.splice(i, blockEnd(rows, i) - i);
   let at = Math.min(i, rows.length);
   if (index < others.length) at = rowIndex(others[index]);
@@ -4152,11 +4193,12 @@ const laneAt = y => (scene.team ? scene.team.lanes.find(l => y >= l.y && y < l.y
 /** ← → in the views: a roadmap card moves to the next column; elsewhere nothing (dates are changed in the Gantt) */
 function viewArrow(d) {
   if (viewOf(state.settings) !== 'roadmap') return;
-  const n = derive(state.rows).find(x => x.row.id === sel);
-  if (!n || n.level !== 0 || n.milestone) return;
-  const i = BUCKET_IDS.indexOf(bucketOf(n, viewRefDay(state.settings))), j = clamp(i + d, 0, BUCKET_IDS.length - 1);
-  if (i === j) return;
-  n.row.bucket = BUCKET_IDS[j];
+  const n = derive(state.rows).find(x => x.row.id === sel), cols = scene.rm ? scene.rm.cols.filter(c => c.a != null) : [];
+  if (!n || n.level !== 0 || n.milestone || !cols.length) return;
+  const at = cols.findIndex(c => c.id === columnOf(n, scene.rm.cols).id), j = clamp((at < 0 ? (d > 0 ? -1 : cols.length) : at) + d, 0, cols.length - 1);
+  if (j === at) return;
+  const list = scene.rm.cols.find(c => c.id === cols[j].id).cards;
+  roadmapDrop(n.row.id, cols[j].id, list.length);
   commit(); refresh();
 }
 svg.addEventListener('pointerdown', e => {

@@ -58,7 +58,6 @@ function linkPlanObject(st) {
     if (r.color != null) o.color = r.color;
     if (r.msAlign != null) o.msAlign = r.msAlign;
     if (r.newLine) o.newLine = true;
-    if (r.bucket) o.bucket = r.bucket;
     if (r.nextSteps) o.nextSteps = r.nextSteps;
     if (r.risks) o.risks = r.risks;
     const after = (r.deps || []).map(d => num.get(d)).filter(Boolean);
@@ -84,6 +83,7 @@ function linkStyle(settings) {
     if (k === 'palette' && samePreset(v)) t = v.id;
     else if (LINK_DATE_KEYS.includes(k) && typeof v === 'number') t = dayToIso(v);
     else if (k === 'daysOff') t = lightJson(v.map(r => ({ from: dayToIso(r.from), to: dayToIso(r.to), label: r.label })));
+    else if (k === 'rmRanges') t = lightJson(v.map(r => ({ name: r.name, from: dayToIso(r.from), to: dayToIso(r.to) })));
     else if (typeof v === 'string') t = lightStr(v, true);
     else if (v === null || typeof v !== 'object') t = String(v);
     else t = lightJson(v);
@@ -171,6 +171,7 @@ function parseStyle(s) {
       else if (typeof def === 'number' || (def == null && /^-?\d+(\.\d+)?$/.test(raw))) v = +raw;
       else v = lightDecode(raw);
       if (k === 'daysOff' && Array.isArray(v)) v = v.map(r => ({ from: isoToDay(r.from), to: isoToDay(r.to), label: r.label }));
+      if (k === 'rmRanges' && Array.isArray(v)) v = v.map(r => ({ name: r && r.name, from: isoToDay(r && r.from), to: isoToDay(r && r.to) })).filter(r => r.from != null);
       if (v !== undefined && !(typeof v === 'number' && !Number.isFinite(v))) out[k] = v;
     } catch (e) { /* one bad setting doesn't spoil the link */ }
   });
@@ -211,7 +212,7 @@ function linkPlanToState(o, style) {
     if (typeof it.msAlign === 'string') row.msAlign = it.msAlign;
     if (it.keepTask === true && level === 0) row.keepTask = true;
     if (it.newLine === true) row.newLine = true;
-    if (typeof it.bucket === 'string' && BUCKET_IDS.includes(it.bucket.toLowerCase())) row.bucket = it.bucket.toLowerCase();
+    // (links from v136–v138 may carry "bucket", a roadmap column set by hand; the roadmap now goes by dates, so it is ignored)
     if (text(it.nextSteps, 300)) row.nextSteps = it.nextSteps.slice(0, 300);
     if (text(it.risks, 300)) row.risks = it.risks.slice(0, 300);
     const after = it.after == null ? [] : Array.isArray(it.after) ? it.after : [it.after];

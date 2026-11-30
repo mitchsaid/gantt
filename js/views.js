@@ -1,8 +1,9 @@
 // ---------------------------------------------------------------- other views of the plan: Roadmap, Status, Team
 // The same plan drawn three more ways. Each is a scene like the Gantt's (rect / line / text / diamond items), so the screen, PNG,
 // PDF and PowerPoint exports all agree, and buildScene (core.js) hands over to buildViewScene when settings.view isn't 'gantt'.
-//   Roadmap: the plan's top-level items (areas) as cards in Now / Next / Later. No dates; a card sits in the column it was dragged
-//            to (row.bucket), or, until then, the one its dates suggest.
+//   Roadmap: the plan's top-level items (areas) as cards in columns that are windows of time: calendar quarters, or named ranges
+//            of the plan's own (settings.rmRanges). A card sits in the column its start falls in; dragging it to another column moves
+//            its dates (and everything inside it) into that window. The dates are the only truth: the roadmap groups them.
 //   Status:  one line per area: health (its status), progress, schedule against the baseline or the date, what happens in the next
 //            two weeks (row.nextSteps, or read off the plan) and risks (row.risks).
 //   Team:    people down the side, weeks across, each person's tasks as bars; clashes (two tasks at once) and free weeks marked.
@@ -10,20 +11,42 @@
 
 const VIEWS = ['gantt', 'roadmap', 'status', 'team'];
 const VIEW_NAMES = { gantt: 'Gantt', roadmap: 'Roadmap', status: 'Status', team: 'Team' };
-const BUCKETS = [['now', 'Now'], ['next', 'Next'], ['later', 'Later']];
-const BUCKET_IDS = BUCKETS.map(b => b[0]);
 const viewOf = S => (S && VIEWS.includes(S.view) ? S.view : 'gantt');
 /** the day the plan is read at: the date marker's date if one was set, else today */
 const viewRefDay = S => (S && S.todayDate != null ? S.todayDate : todayDay());
 const NEXT_DAYS = 14; // "next 2 weeks"
-/** where a top-level item sits on the roadmap: where it was put, or by its dates (started → Now, within ~3 months → Next, else Later) */
-function bucketOf(n, ref) {
-  return BUCKET_IDS.includes(n.row.bucket) ? n.row.bucket : datesBucket(n, ref);
+/** the roadmap's named date ranges, valid ones only */
+const rmRangesOf = S => (S && S.rmColumns === 'custom' && Array.isArray(S.rmRanges) ? S.rmRanges : []).filter(r => r && Number.isFinite(r.from) && Number.isFinite(r.to) && r.to >= r.from);
+/**
+ * The roadmap's columns, each a window of days [a, b]: the plan's named ranges (plus “Outside the ranges” when a card starts in
+ * none), or calendar quarters from the first card's start to the last one's end (half-years past eight quarters).
+ */
+function roadmapColumns(S, cards) {
+  const ranges = rmRangesOf(S);
+  if (ranges.length) {
+    const cols = ranges.map((r, i) => ({ id: 'r' + i, name: r.name || `Range ${i + 1}`, a: r.from, b: r.to, sub: fmtDate(r.from) + ' – ' + fmtDate(r.to) }));
+    if (cards.some(n => !cols.some(c => n.start >= c.a && n.start <= c.b))) cols.push({ id: 'out', name: 'Outside the ranges', a: null, b: null, sub: 'starts in none of them' });
+    return cols;
+  }
+  const ref = viewRefDay(S), lo = cards.length ? Math.min(...cards.map(n => n.start)) : ref, hi = cards.length ? Math.max(...cards.map(n => n.end)) : ref;
+  const qOf = d => { const [y, m] = ymd(d); return y * 4 + Math.floor(m / 3); };
+  let q0 = qOf(lo), step = 1;
+  const q1 = qOf(hi);
+  if (q1 - q0 + 1 > 8) { step = 2; q0 -= q0 % 2; }
+  const cols = [];
+  for (let q = q0; q <= q1 && cols.length < 10; q += step) {
+    const y = Math.floor(q / 4), m = (q % 4) * 3;
+    cols.push({ id: 'q' + q, name: step === 1 ? `Q${q % 4 + 1} ${y}` : `H${m < 6 ? 1 : 2} ${y}`, a: toDay(y, m, 1), b: toDay(y, m + 3 * step, 1) - 1, sub: `${MONTHS[m]} – ${MONTHS[(m + 3 * step - 1) % 12]}` });
+  }
+  return cols;
 }
-/** the column an item's dates suggest */
-function datesBucket(n, ref) {
-  if (n.start <= ref) return 'now';
-  return n.start <= ref + 91 ? 'next' : 'later';
+/** the column a card sits in: the one its start falls in */
+const columnOf = (n, cols) => cols.find(c => c.a != null && n.start >= c.a && n.start <= c.b) || cols.find(c => c.id === 'out') || cols[0];
+/** days to move a card from one column into another: as far into the new window as it was into the old one, within the window */
+function shiftInto(n, from, to) {
+  if (!to || to.a == null || (from && from.id === to.id)) return 0;
+  const off = from && from.a != null ? Math.max(0, n.start - from.a) : 0;
+  return Math.min(to.a + off, to.b) - n.start;
 }
 /** the items under a top-level item, all levels */
 const descendants = (info, n) => info.slice(n.i + 1, n.i + 1 + countBelow(info, n));
@@ -130,13 +153,14 @@ function buildViewScene(state, opts) {
 
 // ---------------------------------------------------------------- Roadmap
 function roadmapScene(state, opts) {
-  const f = viewFrame(state, opts, 'Roadmap · now, next and later');
+  const S0 = state.settings, f = viewFrame(state, opts, rmRangesOf(S0).length ? 'Roadmap' : 'Roadmap by quarter');
   const { S, info, items, W, pad, fs, M, font, text, muted, faint, surface } = f;
   const cards = info.filter(n => n.level === 0 && !n.milestone);
   if (!cards.length) return f.finish(f.empty('Add areas to the plan to see them on the roadmap', f.y));
-  const gap = 18, colW = (W - 2 * pad - 2 * gap) / 3, inset = 12, cardW = colW - 2 * inset;
+  const colDefs = roadmapColumns(S, cards), nc = colDefs.length;
+  const gap = nc > 5 ? 10 : 16, colW = (W - 2 * pad - (nc - 1) * gap) / nc, inset = nc > 5 ? 8 : 12, cardW = colW - 2 * inset;
   const drag = opts.rm || null; // { id, col, index, dx, dy } while a card is dragged
-  const headS = Math.round(fs * 1.05 * 2) / 2, headH = Math.round(fs * 2.6);
+  const headS = Math.round(fs * 1.05 * 2) / 2, subS = Math.round(fs * 0.8 * 2) / 2, headH = Math.round(fs * 3.6);
   const nameS = Math.round(fs * 1.02 * 2) / 2, lineS = Math.round(fs * 0.88 * 2) / 2, cp = Math.round(fs * 0.85);
   const showTasks = S.rmTasks !== false, showOwners = S.rmOwners !== false, showStatus = S.rmStatus !== false, showProg = !!S.rmProgress;
   /** a card's contents, measured: draw(x, y, ghost) puts it on the chart */
@@ -144,17 +168,17 @@ function roadmapScene(state, opts) {
     const stripe = 5, tx = cp + stripe, tw = cardW - tx - cp - (showStatus && n.stat ? 18 : 0);
     const name = wrapText(f.nameOf(n), tw, nameS, 700, font, 3);
     const owners = showOwners ? ownersOf(info, n) : [];
+    const dates = S.rmDates !== false ? `${fmtDate(n.start)} – ${fmtDate(n.end)}` : '';
     const kids = showTasks ? n.kids.map(k => info[k]) : [], maxK = 5, shownK = kids.length > maxK ? kids.slice(0, maxK - 1) : kids;
     const prog = showProg && n.progress != null ? Math.round(n.progress) : null;
     const nameLH = Math.round(nameS * 1.3), lineLH = Math.round(lineS * 1.55);
     const adds = f.live && f.sel.has(n.row.id) && !(drag && drag.id === n.row.id); // the selected card takes a new task
-    const pinned = f.live && BUCKET_IDS.includes(n.row.bucket);
     let h = cp + name.length * nameLH;
     if (owners.length) h += lineLH;
+    if (dates) h += lineLH;
     if (kids.length) h += 6 + (shownK.length + (kids.length > shownK.length ? 1 : 0)) * lineLH;
     if (prog != null) h += 14;
     if (adds) h += (kids.length ? 0 : 6) + lineLH;
-    if (pinned) h += Math.round(lineS * 0.9);
     h += cp;
     const draw = (x, y, ghost) => {
       const out = [], hits = [], col = f.colorOf(n), r = Math.min(10, f.radius(40) + 2);
@@ -165,6 +189,7 @@ function roadmapScene(state, opts) {
       let cy = y + cp;
       name.forEach(l => { out.push({ t: 'text', x: x + tx, y: cy + nameLH / 2, text: l, size: nameS, weight: 700, fill: text, anchor: 'start' }); cy += nameLH; });
       if (showStatus && n.stat) { const rr = Math.round(fs * 0.36); out.push({ t: 'rect', x: x + cardW - cp - 2 * rr, y: y + cp + nameLH / 2 - rr, w: 2 * rr, h: 2 * rr, r: rr, fill: STATUS[n.stat][1] }); }
+      if (dates) { out.push({ t: 'text', x: x + tx, y: cy + lineLH / 2, text: fitText(dates, cardW - tx - cp, lineS, 600, font), size: lineS, weight: 600, fill: muted, anchor: 'start' }); cy += lineLH; }
       if (owners.length) { out.push({ t: 'text', x: x + tx, y: cy + lineLH / 2, text: fitText(ownerLine(owners), cardW - tx - cp, lineS, 500, font), size: lineS, weight: 500, fill: muted, anchor: 'start' }); cy += lineLH; }
       if (kids.length) {
         cy += 6;
@@ -192,15 +217,14 @@ function roadmapScene(state, opts) {
         hits.push({ t: 'rect', x: x + tx + 8, y: cy, w: f.M('+ Add task', lineS, 600) + 14, h: lineLH, hit: true, role: 'rm-addtask', id: n.row.id });
         cy += lineLH;
       }
-      if (pinned) out.push({ t: 'text', x: x + cardW - cp, y: y + h - cp / 2 - lineS * 0.45, text: 'placed by hand', size: Math.round(lineS * 0.75), weight: 500, fill: faint, anchor: 'end', ui: true });
       if (ghost) out.forEach(it => { it.ui = true; });
       items.push(...out);
       return { x, y, w: cardW, h, r, hits: ghost ? [] : hits };
     };
     return { n, h, draw };
   };
-  const cols = BUCKETS.map(([id, label], k) => ({ id, label, x: pad + k * (colW + gap), list: [] }));
-  cards.forEach(n => cols.find(c => c.id === bucketOf(n, f.ref)).list.push(layout(n)));
+  const cols = colDefs.map((c, k) => Object.assign({}, c, { x: pad + k * (colW + gap), list: [] }));
+  cards.forEach(n => columnOf(n, cols).list.push(layout(n)));
   // while dragging, the card leaves its column and a gap opens where it would land
   let dragged = null;
   if (drag) cols.forEach(c => { const i = c.list.findIndex(L => L.n.row.id === drag.id); if (i >= 0) dragged = c.list.splice(i, 1)[0]; });
@@ -209,7 +233,7 @@ function roadmapScene(state, opts) {
   const geo = [];
   cols.forEach(c => {
     let y = top + headH;
-    const g = { id: c.id, x: c.x, w: colW, y0: top, cards: [] };
+    const g = { id: c.id, name: c.name, a: c.a, b: c.b, x: c.x, w: colW, y0: top, cards: [] };
     const hole = dragged && drag.col === c.id ? clamp(drag.index, 0, c.list.length) : -1;
     c.list.forEach((L, i) => {
       if (i === hole) { g.hole = y; y += dragged.h + cardGap; }
@@ -225,8 +249,10 @@ function roadmapScene(state, opts) {
   geo.forEach((g, k) => {
     const c = cols[k];
     items.push({ t: 'rect', x: g.x, y: top, w: colW, h: colBottom - top, r: 12, fill: f.tint });
-    items.push({ t: 'text', x: g.x + inset + 2, y: top + headH / 2, text: c.label, size: headS, weight: 700, fill: text, anchor: 'start' });
-    items.push({ t: 'text', x: g.x + inset + 2 + M(c.label, headS, 700) + 8, y: top + headH / 2, text: String(c.list.length + (dragged && drag.col === c.id ? 1 : 0)), size: Math.round(headS * 0.85), weight: 600, fill: faint, anchor: 'start' });
+    const now = c.a != null && f.ref >= c.a && f.ref <= c.b, hy = top + headH * 0.36, label = fitText(c.name, colW - 2 * inset - 30, headS, 700, font);
+    items.push({ t: 'text', x: g.x + inset + 2, y: hy, text: label, size: headS, weight: 700, fill: now ? mix(SEL_RING, text, 0.2) : text, anchor: 'start' });
+    items.push({ t: 'text', x: g.x + inset + 2 + M(label, headS, 700) + 8, y: hy, text: String(c.list.length + (dragged && drag.col === c.id ? 1 : 0)), size: Math.round(headS * 0.85), weight: 600, fill: faint, anchor: 'start' });
+    items.push({ t: 'text', x: g.x + inset + 2, y: top + headH * 0.7, text: fitText(c.sub + (now ? ' · now' : ''), colW - 2 * inset - 4, subS, 500, font), size: subS, weight: 500, fill: muted, anchor: 'start' });
     if (g.hole != null) items.push({ t: 'rect', x: g.x + inset, y: g.hole, w: cardW, h: dragged.h, r: 10, fill: SEL_RING, opacity: 0.08, stroke: SEL_RING, sw: 1.5, ui: true });
     if (!g.cards.length && g.hole == null && f.live) items.push({ t: 'text', x: g.x + colW / 2, y: top + headH + 34, text: 'Drag cards here', size: Math.round(fs * 0.9), weight: 500, fill: faint, anchor: 'middle', ui: true });
     g.cards.forEach(cd => {

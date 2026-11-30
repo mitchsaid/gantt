@@ -14,7 +14,9 @@ drag editing, palettes, assignees, progress, a date marker, baselines, and expor
 - `js/link.js` — share links: `planToLink` / `linkToState` (loaded between core.js and app.js).
 - `js/views.js` — Roadmap, Status and Team (`settings.view`): `buildScene` hands over to `buildViewScene` when the view isn't
   'gantt'. Their pointer handling is the “views” section near the end of app.js (capture-phase listeners that stop the Gantt's).
-  Per-item fields they edit: `bucket` (now / next / later), `nextSteps`, `risks`; health is the existing `status`.
+  Per-item fields they edit: `nextSteps`, `risks`; health is the existing `status`. The roadmap has no state of its own: columns are
+  date windows (quarters, or `settings.rmRanges`), a card sits where its start falls, and dragging it shifts its dates. An early
+  version kept a hand-set column in `row.bucket`; sanitize drops it and links ignore it.
 - `js/core.js` — renderer-independent engine: `DEFAULT_SETTINGS`, palettes, `derive(rows)` (hierarchy, rolled-up dates / progress /
   status), `buildScene(state, opts)` (turns the plan into a flat list of drawable items), date helpers, `APP_VERSION`.
 - `js/app.js` — UI and state: `sanitize()`, the `DESIGN` control list (right-hand panel), plan outline, popover (`popHtml`, `syncPop`),

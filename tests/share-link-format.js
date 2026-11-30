@@ -23,13 +23,13 @@ const { chromium } = require('playwright');
     Object.assign(st.settings, { title: "Ana's Q3 plan — 100% on_track & #1", projectStatus: 'amber', font: 'Playfair Display', canvas: 'custom', canvasW: 11.5, textPt: 14, scale: 'months',
       todayLine: true, todayDate: st.rows[3].start, todayLabel: 'Review, today: go', markerColor: '#ff0066', rangeMode: 'fixed', rangeStart: st.rows[1].start - 7, rangeEnd: st.rows[1].start + 120,
       daysOff: [{ from: st.rows[1].start + 30, to: st.rows[1].start + 34, label: 'Easter (long) weekend' }], assignees: true, progress: true, deps: true, criticalPath: true, dateOrder: 'mdy',
-      view: 'status', rmProgress: true, teamFree: false, statuses: [{ id: 'ok', name: 'Fine', color: '#00aa00' }, { id: 'bad', name: "Won't make it", color: '#aa0000' }],
+      view: 'roadmap', rmColumns: 'custom', rmRanges: [{ name: 'Discovery: research & “scope”', from: st.rows[1].start, to: st.rows[1].start + 40 }, { name: 'Build', from: st.rows[1].start + 41, to: st.rows[1].start + 90 }], rmDates: false, rmProgress: true, teamFree: false, statuses: [{ id: 'ok', name: 'Fine', color: '#00aa00' }, { id: 'bad', name: "Won't make it", color: '#aa0000' }],
       palette: { id: 'custom', name: 'Mine', text: 'dark', seed: '#123456', colors: ['#123456', '#abcdef', '#fedcba'] } });
     sanitize(st);
     const R = st.rows;
     Object.assign(R[2], { name: 'Stakeholder_interviews (round 2)', status: 'bad', key: true, note: "Priya's notes: 50% done, see #12", noteOff: true, changeNote: 'Moved: client asked', baseline: { s: R[2].start - 3, e: R[2].end - 3 }, color: 2, progress: null, blocked: true, blockedNote: 'Waiting for "legal"' });
     Object.assign(R[3], { color: '#ff8800', newLine: true, assignee: 'José Ñúñez 🚀', blockedNote: 'kept, not blocked' });
-    Object.assign(R[0], { bucket: 'later', nextSteps: 'Hire a designer; agree scope', risks: "Budget: 50% & #2 isn't signed" });
+    Object.assign(R[0], { nextSteps: 'Hire a designer; agree scope', risks: "Budget: 50% & #2 isn't signed" });
     const ms = R.find(x => x.type === 'milestone' && x.level > 0); ms.msAlign = 'end'; ms.key = true;
     R[R.length - 1].deps = [R[2].id, R[3].id];
     R.push(newRow({ level: 0, name: 'Top task with subtasks', keepTask: true, start: R[3].start, end: R[3].end + 3 }), newRow({ level: 1, name: 'Sub one', start: R[3].start, end: R[3].start + 2 }));

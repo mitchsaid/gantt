@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link id="font-link" rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
-<link rel="stylesheet" href="css/style.css?v=138">
+<link rel="stylesheet" href="css/style.css?v=139">
 </head>
 <body>
 <div class="ai-note" aria-hidden="true">
@@ -19,7 +19,7 @@
 <p>The link: https://slideline.co/#plan=&lt;plan JSON&gt;&amp;style=&lt;design&gt;. The JSON is written with ' for quotes and _ for spaces (or as standard JSON, percent-encoded). The style part is optional; leave it out for a new plan. Nothing is uploaded and no account is needed.</p>
 <p>Plan: {'title':'…','items':[…]}. Each item has 'name', and 'start' and 'end' as YYYY-MM-DD (end inclusive), or 'milestone':true with 'date'. Top-level items with 'items' inside are phases. Optional per item: 'owner', 'progress' (0–100), 'status' ('green', 'amber' or 'red'), 'id', and 'after' (ids or names of items it waits for). Keep the link under about 6,000 characters.</p>
 <p>Example: https://slideline.co/#plan={'title':'Launch','items':[{'name':'Build','items':[{'id':1,'name':'Design','start':'2027-01-04','end':'2027-01-15','owner':'Ana'},{'name':'Develop','start':'2027-01-18','end':'2027-02-12','after':[1]}]},{'name':'Go-live','milestone':true,'date':'2027-02-15'}]}</p>
-<p>Views: add &amp;style=view:roadmap (Now / Next / Later cards; per area 'bucket'), view:status (status update; per area 'status', 'nextSteps', 'risks') or view:team (who is on what; every task needs an 'owner'). Leave it out for a Gantt chart.</p>
+<p>Views: add &amp;style=view:roadmap (one card per area in the quarter its start falls in; named ranges with rmColumns:custom,rmRanges:[…], see llms.txt), view:status (status update; per area 'status', 'nextSteps', 'risks') or view:team (who is on what; every task needs an 'owner'). Leave it out for a Gantt chart.</p>
 <p>Full format, editing rules and limits: https://slideline.co/llms.txt</p>
 </div>
 <header class="topbar">
@@ -185,9 +185,9 @@
 
 <div id="toast" class="toast" hidden></div>
 
-<script src="js/core.js?v=138"></script>
-<script src="js/link.js?v=138"></script>
-<script src="js/views.js?v=138"></script>
-<script src="js/app.js?v=138"></script>
+<script src="js/core.js?v=139"></script>
+<script src="js/link.js?v=139"></script>
+<script src="js/views.js?v=139"></script>
+<script src="js/app.js?v=139"></script>
 </body>
 </html>

@@ -1,4 +1,4 @@
-// Roadmap, Status and Team views: the toggle, dragging cards between columns and up and down, health / next steps / risks on the
+// Roadmap, Status and Team views: the toggle, dragging cards between quarters (moving their dates) and up and down, named ranges, health / next steps / risks on the
 // Status view, handing a task to someone else on the Team view, links that open a view with the new fields, and exports of each view
 const { chromium } = require('playwright');
 (async () => {
@@ -18,27 +18,38 @@ const { chromium } = require('playwright');
   console.log('roadmap on:', JSON.stringify(vis));
   if (vis.view !== 'roadmap' || vis.lookbar !== 'none' || !vis.sections.includes('roadmap') || vis.sections.includes('timeline')) fail('roadmap toggle');
 
-  // drag Launch into Later, then Design to the top of Next
   const launch = await idOf('Launch'), design = await idOf('Design'), build = await idOf('Build');
-  const cols = await p.evaluate(() => scene.rm.cols.map(c => ({ id: c.id, x: c.x + c.w / 2, cards: c.cards.map(cd => cd.id) })));
   const k = await p.evaluate(() => document.querySelector('#chart').getBoundingClientRect().width / scene.w);
-  const svgL = await p.evaluate(() => document.querySelector('#chart').getBoundingClientRect().left);
   const drag = async (from, x, y) => { await p.mouse.move(from.x, from.y); await p.mouse.down(); await p.mouse.move(from.x + 10, from.y + 5, { steps: 3 }); await p.mouse.move(x, y, { steps: 8 }); await p.mouse.up(); await p.waitForTimeout(250); };
-  const later = cols.find(c => c.id === 'later'), next = cols.find(c => c.id === 'next');
-  const lb = await box('rm-card', launch);
-  await drag(lb, svgL + later.x * k, lb.y);
-  let order = await p.evaluate(() => scene.rm.cols.map(c => c.id + ':' + c.cards.map(cd => state.rows.find(r => r.id === cd.id).name).join('/')).join(' | '));
-  console.log('after Launch → Later:', order);
-  if (!/later:Launch/.test(order)) fail('Launch did not move to Later');
+  { // roadmap
+  // the columns are quarters; dragging a card to another quarter moves its dates there, keeping its length
+  const svgL = await p.evaluate(() => document.querySelector('#chart').getBoundingClientRect().left);
+  const colsNow = () => p.evaluate(() => scene.rm.cols.map(c => ({ id: c.id, name: c.name, x: c.x + c.w / 2, a: c.a, cards: c.cards.map(cd => state.rows.find(r => r.id === cd.id).name) })));
+  const show = cs => cs.map(c => c.name + ': ' + c.cards.join('/')).join(' | ');
+  const dates = id => p.evaluate(id => { const n = derive(state.rows).find(x => x.row.id === id); return { s: n.start, e: n.end, kids: state.rows.slice(n.i + 1, blockEnd(state.rows, n.i)).map(r => r.start) }; }, id);
+  let cols = await colsNow();
+  console.log('quarters:', show(cols));
+  const lcol = cols.find(c => c.cards.includes('Launch')), other = cols.find(c => c !== lcol);
+  if (!other) fail('only one quarter');
+  const lBefore = await dates(launch), lb = await box('rm-card', launch);
+  await drag(lb, svgL + other.x * k, lb.y);
+  const after = await dates(launch);
+  cols = await colsNow();
+  console.log('after dragging Launch to', other.name + ':', show(cols), '| moved', after.s - lBefore.s, 'days, length kept:', after.e - after.s === lBefore.e - lBefore.s, '| tasks moved with it:', after.kids.every((s, i) => s - lBefore.kids[i] === after.s - lBefore.s));
+  console.log('toast:', await p.evaluate(() => document.querySelector('#toast').textContent));
+  if (!cols.find(c => c.name === other.name).cards.includes('Launch') || after.e - after.s !== lBefore.e - lBefore.s) fail('Launch did not move into the other quarter');
+  await p.keyboard.press('Control+z'); await p.waitForTimeout(150);
+  console.log('undo puts it back:', (await dates(launch)).s === lBefore.s);
+  // reorder inside a column: Build above Design
   const db = await box('rm-card', design), bb = await box('rm-card', build);
-  await drag({ x: db.x, y: db.t + 10 }, svgL + next.x * k, bb.t + 4);
-  order = await p.evaluate(() => scene.rm.cols.map(c => c.id + ':' + c.cards.map(cd => state.rows.find(r => r.id === cd.id).name).join('/')).join(' | '));
-  const top = await p.evaluate(() => state.rows.filter(r => r.level === 0).map(r => r.name + (r.bucket ? '(' + r.bucket + ')' : '')).join(', '));
-  console.log('after Design → top of Next:', order, '| plan order:', top);
-  if (!/next:Design\/Build/.test(order)) fail('Design did not land above Build');
-  // ← → move the selected card
-  await p.keyboard.press('ArrowLeft'); await p.waitForTimeout(150);
-  console.log('Design after ←:', await p.evaluate(id => state.rows.find(r => r.id === id).bucket, design));
+  await drag({ x: bb.x, y: bb.t + 10 }, bb.x, db.t + 4);
+  console.log('plan order after reordering:', await p.evaluate(() => state.rows.filter(r => r.level === 0).map(r => r.name).join(', ')));
+  // ← → move the selected card a column, dates and all
+  const d0 = await dates(design);
+  await p.mouse.click((await box('rm-card', design)).x, (await box('rm-card', design)).t + 8); await p.waitForTimeout(100);
+  await p.keyboard.press('ArrowRight'); await p.waitForTimeout(150);
+  console.log('Design after →: moved', (await dates(design)).s - d0.s, 'days');
+  await p.keyboard.press('Control+z'); await p.waitForTimeout(150);
   // click a selected card's name to rename it
   await p.click('#chart', { position: { x: 5, y: 5 } }).catch(() => {});
   const nb = await box('rm-name', build);
@@ -59,15 +70,26 @@ const { chromium } = require('playwright');
   const added = await p.evaluate(id => { const i = state.rows.findIndex(r => r.id === id), e = blockEnd(state.rows, i); return state.rows.slice(i + 1, e).map(r => r.name).pop(); }, build);
   console.log('added to Build:', added);
   if (added !== 'Load testing') fail('add task');
-  // + Add at the foot of Later: a new card, named straight away
-  const al = await box('rm-add', 'col:later'); await p.mouse.click(al.x, al.y); await p.waitForTimeout(200);
+  // named ranges instead of quarters: they start as the quarters on screen and can be renamed, moved and added to
+  await p.evaluate(() => { revealDesign && revealDesign('roadmap'); });
+  await p.click('#design .seg[data-k="rmColumns"] button[data-v="custom"]'); await p.waitForTimeout(200);
+  console.log('ranges from the quarters:', await p.evaluate(() => state.settings.rmRanges.map(r => r.name + ' ' + dayToIso(r.from) + '…' + dayToIso(r.to)).join(' | ')));
+  await p.fill('#rng-list .rng-name >> nth=0', 'Discovery & design'); await p.waitForTimeout(150);
+  await p.click('[data-act="rng-add"]'); await p.waitForTimeout(200);
+  await p.keyboard.press('Control+a'); await p.keyboard.type('Rollout'); await p.waitForTimeout(150);
+  cols = await colsNow();
+  console.log('named columns:', show(cols));
+  if (cols[0].name !== 'Discovery & design' || !cols.some(c => c.name === 'Rollout')) fail('named ranges');
+  // + Add at the foot of a column: a new card dated in its window, named straight away
+  const al = await box('rm-add', 'col:' + cols.find(c => c.name === 'Rollout').id); await p.mouse.click(al.x, al.y); await p.waitForTimeout(200);
   await p.keyboard.type('Mobile app'); await p.keyboard.press('Enter'); await p.waitForTimeout(200);
-  console.log('Later now holds:', await p.evaluate(() => scene.rm.cols.find(c => c.id === 'later').cards.map(cd => state.rows.find(r => r.id === cd.id).name).join(', ')));
-  // a card dropped back in the column its dates suggest is placed by its dates again
-  const lb2 = await box('rm-card', launch), nowC = cols.find(c => c.id === 'next');
-  await drag(lb2, svgL + nowC.x * k, lb2.y);
-  console.log('Launch back in Next, bucket:', await p.evaluate(id => String(state.rows.find(r => r.id === id).bucket), launch), '| toast:', await p.evaluate(() => document.querySelector('#toast').textContent));
+  cols = await colsNow();
+  console.log('Rollout now holds:', cols.find(c => c.name === 'Rollout').cards.join(', '));
+  if (!cols.find(c => c.name === 'Rollout').cards.includes('Mobile app')) fail('add card');
+  // old links with a hand-set column still open, by their dates
+  console.log('old bucket link:', await p.evaluate(() => { const s = linkToState("#plan={'items':[{'name':'A','bucket':'later','items':[{'name':'t','start':'2027-01-04','end':'2027-01-08'}]}]}&style=view:roadmap"); return s.settings.view + ' bucket=' + String(s.rows[0].bucket); }));
   await p.screenshot({ path: 'views-roadmap.png' });
+  }
 
   // status: health dot, next steps, risks
   await p.click('#viewbar [data-view="status"]'); await p.waitForTimeout(300);
@@ -118,13 +140,13 @@ const { chromium } = require('playwright');
 
   // links: the view and the new fields survive a round trip; an AI-written link opens the view it names
   const trip = await p.evaluate(() => {
-    const h = planToLink(state), back = linkToState('#' + h), f = st => st.rows.map(r => [r.name, r.bucket || '', r.nextSteps || '', r.risks || '', r.status || '', r.assignee].join('~')).join('|');
-    const ai = linkToState('#plan=' + encodeURIComponent(JSON.stringify({ title: 'AI', view: 'status', items: [{ name: 'Area', bucket: 'later', risks: 'Budget', nextSteps: 'Hire', items: [{ name: 'T', start: '2027-01-04', end: '2027-01-08', owner: 'Ana' }] }] })));
+    const h = planToLink(state), back = linkToState('#' + h), f = st => st.rows.map(r => [r.name, r.nextSteps || '', r.risks || '', r.status || '', r.assignee].join('~')).join('|');
+    const ai = linkToState('#plan=' + encodeURIComponent(JSON.stringify({ title: 'AI', view: 'status', items: [{ name: 'Area', risks: 'Budget', nextSteps: 'Hire', items: [{ name: 'T', start: '2027-01-04', end: '2027-01-08', owner: 'Ana' }] }] })));
     const ai2 = linkToState("#plan={'items':[{'name':'X','start':'2027-01-04','days':5,'owner':'Bo'}]}&style=view:team");
-    return { view: back.settings.view, same: f(back) === f(state), styleHasView: /(^|,)view:team/.test(h.split('&style=')[1] || ''), ai: [ai.settings.view, ai.rows[0].bucket, ai.rows[0].risks, ai.rows[0].nextSteps, ai.settings.assignees].join(' '), ai2: [ai2.settings.view, ai2.settings.assignees].join(' ') };
+    return { view: back.settings.view, same: f(back) === f(state), styleHasView: /(^|,)view:team/.test(h.split('&style=')[1] || ''), ai: [ai.settings.view, ai.rows[0].risks, ai.rows[0].nextSteps, ai.settings.assignees].join(' '), ai2: [ai2.settings.view, ai2.settings.assignees].join(' ') };
   });
   console.log('link round trip:', JSON.stringify(trip));
-  if (!trip.same || trip.view !== 'team' || trip.ai !== 'status later Budget Hire true' || trip.ai2 !== 'team true') fail('link');
+  if (!trip.same || trip.view !== 'team' || trip.ai !== 'status Budget Hire true' || trip.ai2 !== 'team true') fail('link');
 
   // exports of each view
   for (const v of ['roadmap', 'status', 'team']) {
