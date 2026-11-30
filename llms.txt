@@ -2,7 +2,24 @@
 
 > Slideline (https://slideline.co) turns a project plan into a clean, slide-ready Gantt chart. A whole plan, design included, travels inside one link: nothing is uploaded, and no account or API key is needed. The same link works for people and for AI: you can read it, edit it, or write a new one.
 
-When someone asks you to make a plan in Slideline, or for a Slideline link, chart or Gantt chart, give back a link that opens the finished chart, not a task list for them to paste into Import. When someone gives you a Slideline link and asks for changes, read the plan from the link, change it, and give back a new link.
+When someone asks you to make a plan in Slideline, or for a Slideline link, chart, Gantt chart, roadmap, status update or team plan, give back a link that opens the finished chart, not a task list for them to paste into Import. When someone gives you a Slideline link and asks for changes, read the plan from the link, change it, and give back a new link.
+
+## Choosing the view
+
+One plan can be shown four ways. Pick the one that matches what the person asked for, and add it to the link as `&style=view:<name>` (or as "view" in the plan JSON). Leave it out for a Gantt chart.
+
+    gantt     A Gantt chart: every item on a timeline. The default. Use it for "plan", "timeline", "Gantt", "schedule".
+    roadmap   Now / Next / Later columns of cards, one per area, without dates. Use it for "roadmap", "now next later", "what's coming", "priorities".
+    status    A status-update table, one line per area: health (green / amber / red), progress, schedule, next 2 weeks, risks. Use it for "status report", "status update", "RAG", "weekly update", "project health".
+    team      People down the side, weeks across, each person's tasks as bars, with double-booking and free weeks marked. Use it for "who is doing what", "team plan", "resourcing", "workload", "capacity".
+
+Every view is drawn from the same items, so fill in what that view shows:
+
+- roadmap: put the work in areas (top-level items with items inside). Give each area "bucket": "now", "next" or "later" to place it; without one it is placed by its dates (already started: now; starting within about three months: next; later: later). Dates are still required, because the same plan opens as a Gantt too.
+- status: put the work in areas. Give each area "status" (its health), and the tasks "progress". Add "nextSteps" and "risks" to an area as short text, with separate points split by ";". Without "nextSteps", Slideline lists the work that is under way or starting in the next two weeks. Lateness is measured against today, or against a baseline if there is one.
+- team: give every task an "owner" (several people separated by commas). Tasks without an owner show as Unassigned.
+
+The person can switch views in Slideline at any time, and the link opens in the view you chose.
 
 ## The link
 
@@ -46,8 +63,13 @@ Each item can have:
     key         true marks a key milestone.
     blocked     true, or a short reason as text, flags the item as blocked.
     note        One short line of commentary, up to 120 characters, shown in the legend.
+    bucket      "now", "next" or "later": the area's column on the roadmap view.
+    nextSteps   What happens in the next two weeks, for the status view. Short text; separate points with ";".
+    risks       Risks and issues, for the status view. Short text; separate points with ";".
 
 Slideline also writes these look-and-history fields. Keep them as they are when editing: color, baseline, changeNote, noteOff, msAlign, keepTask, newLine, blockedNote.
+
+bucket, nextSteps and risks belong on areas (top-level items). Keep them when editing, like every other field.
 
 Structure: use at most three levels. A top-level item with items inside is an area (a phase or workstream). An area's dates come from what is inside it, so an area has no dates. Inside an area go tasks and milestones, and a task can hold subtasks. Use real calendar dates. If the person gives no start date, start on the coming Monday.
 
@@ -66,7 +88,8 @@ You rarely need to write it yourself. Without one, Slideline uses its default de
     progress    true or false: show progress
     deps        true or false: show dependency arrows
     todayLine   true or false: draw a date marker; todayDate:YYYY-MM-DD fixes its date
-    execView    true or false: one bar per area, for executives
+    view        gantt, roadmap, status or team: which view the link opens in (see "Choosing the view")
+    execView    true or false: one bar per area, for executives (Gantt view)
     criticalPath true or false: highlight the critical path
 
 Other settings may appear. Keep them unless asked to change them.
@@ -185,6 +208,14 @@ https://slideline.co/#plan={'title':'Website_relaunch','items':[{'name':'Discove
 You give back this link. Front-end's end date, owner and progress changed, Go-live moved a week, and the style part was copied over unchanged:
 
 https://slideline.co/#plan={'title':'Website_relaunch','items':[{'name':'Discovery','items':[{'name':'Kickoff','milestone':true,'date':'2027-01-04'},{'id':1,'name':'Stakeholder_interviews','start':'2027-01-04','end':'2027-01-15','owner':'Priya'},{'id':2,'name':'Research_synthesis','start':'2027-01-18','end':'2027-01-22','owner':'Sam','after':[1]}]},{'name':'Design','items':[{'id':3,'name':'Wireframes','start':'2027-01-25','end':'2027-02-05','owner':'Lena','after':[2]},{'id':4,'name':'Visual_design','start':'2027-02-08','end':'2027-02-19','owner':'Marco','after':[3]},{'name':'Design_sign-off','milestone':true,'date':'2027-02-19','key':true}]},{'name':'Build','items':[{'id':5,'name':'Front-end','start':'2027-02-22','end':'2027-03-26','owner':'Ana_and_Jo','progress':40,'after':[4]},{'id':6,'name':'Content_migration','start':'2027-03-01','end':'2027-03-19','owner':'Sam'},{'name':'Go-live','milestone':true,'date':'2027-04-02','key':true,'after':[5,6]}]}]}&style=deps:true,assignees:true,dateOrder:dmy,progress:true,palette:vivid,font:Lora
+
+## Worked example: a status update
+
+The person says "Give me a status update for the website relaunch: discovery is done, design is at risk because brand guidelines are late, build hasn't started". You give back the plan with health on each area, progress on the tasks, and the status view:
+
+https://slideline.co/#plan={'title':'Website_relaunch_status','items':[{'name':'Discovery','status':'green','items':[{'name':'Stakeholder_interviews','start':'2027-01-04','end':'2027-01-15','owner':'Priya','progress':100},{'name':'Research_synthesis','start':'2027-01-18','end':'2027-01-22','owner':'Sam','progress':100}]},{'name':'Design','status':'amber','risks':'Brand_guidelines_late;_Sign-off_may_slip_a_week','nextSteps':'Finish_wireframes;_Start_visual_design','items':[{'name':'Wireframes','start':'2027-01-25','end':'2027-02-05','owner':'Lena','progress':60},{'name':'Visual_design','start':'2027-02-08','end':'2027-02-19','owner':'Marco'}]},{'name':'Build','status':'green','items':[{'name':'Front-end','start':'2027-02-22','end':'2027-03-19','owner':'Ana'},{'name':'Go-live','milestone':true,'date':'2027-03-26'}]}]}&style=view:status
+
+For the same plan as a roadmap, end the link with &style=view:roadmap; for who is doing what, &style=view:team.
 
 ## If it doesn't open
 

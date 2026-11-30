@@ -68,6 +68,7 @@ function sanitize(st) {
     useStatuses(st.settings.statuses);
   }
   if (!STATUS[st.settings.projectStatus]) st.settings.projectStatus = '';
+  if (!VIEWS.includes(st.settings.view)) st.settings.view = 'gantt';
   if (!['left', 'center', 'right'].includes(st.settings.barAlign)) st.settings.barAlign = 'left';
   st.settings.barDates = !!st.settings.barDates;
   if (st.settings.barDateKind !== 'duration') st.settings.barDateKind = 'dates';
@@ -101,6 +102,8 @@ function sanitize(st) {
     if (row.key === true) row.key = true; else delete row.key; // a key milestone
     if (row.blocked === true) row.blocked = true; else delete row.blocked; // flagged as blocked, with an optional reason for the legend
     if (typeof row.blockedNote === 'string' && row.blockedNote.trim()) row.blockedNote = row.blockedNote.slice(0, 140); else delete row.blockedNote;
+    if (!BUCKET_IDS.includes(row.bucket)) delete row.bucket; // Roadmap: the column it was put in (Now, Next, Later)
+    ['nextSteps', 'risks'].forEach(k => { if (typeof row[k] === 'string' && row[k].trim()) row[k] = row[k].slice(0, 300); else delete row[k]; }); // Status: typed lines
     row.deps = Array.isArray(row.deps) ? row.deps.map(String) : [];
     row.id = String(row.id);
     row.type = row.type === 'milestone' ? 'milestone' : 'task';
@@ -258,7 +261,10 @@ function renderChart() {
   if (drag && drag.dropY != null) { o.dropY = drag.dropY; o.dropLevel = drag.dropLevel; }
   if (drag && drag.toRow != null) o.rowHi = drag.toRowY;
   if (drag && drag.dropBox && drag.dropY != null) o.dropBox = drag.dropBox;
+  if (vdrag && vdrag.rm) o.rm = vdrag.rm;
+  if (vdrag && vdrag.team) o.team = vdrag.team;
   scene = buildScene(state, o);
+  syncViewbar();
   svg.setAttribute('viewBox', `0 0 ${scene.w} ${scene.h}`);
   svg.setAttribute('font-family', `'${scene.font}', system-ui, sans-serif`);
   svg.innerHTML = sceneToSvg(scene, true) + '<g id="hov" pointer-events="none"></g>';
@@ -637,6 +643,7 @@ function addRow(kind, afterId, asSibling, onChart, asChild) {
 }
 /** after adding from the chart, name the new row right where it appeared */
 function editOnChart(id) {
+  if (inView()) { viewEditName(id); return; }
   const label = $(`#chart [data-role="row"][data-id="${id}"]`), bar = $(`#chart [data-role="move"][data-id="${id}"]`);
   const el = label || bar;
   if (!el) return;
@@ -1170,8 +1177,9 @@ svg.addEventListener('pointercancel', () => { touchTap = null; endDrag(); }); //
 const DESIGN = [
   ['canvas', 'Canvas', [
     { type: 'head', label: 'View' },
-    { k: 'execView', type: 'toggle', label: 'Exec view', kw: 'executive summary collapse roll up overview areas only' },
-    { k: '_execNote', type: 'note', label: 'One bar per area, with its dates, progress and status rolled up, and the milestones in a strip above (the key ones, if any are marked). The plan itself is untouched: edit it in the Plan panel, or switch this off to edit on the chart.', when: s => s.execView },
+    { k: 'view', type: 'seg', label: 'Show the plan as', col: true, kw: 'view gantt roadmap now next later status update rag health report team people resources workload', opts: VIEWS.map(v => [v, VIEW_NAMES[v]]) },
+    { k: 'execView', type: 'toggle', label: 'Exec view', kw: 'executive summary collapse roll up overview areas only', when: s => viewOf(s) === 'gantt' },
+    { k: '_execNote', type: 'note', label: 'One bar per area, with its dates, progress and status rolled up, and the milestones in a strip above (the key ones, if any are marked). The plan itself is untouched: edit it in the Plan panel, or switch this off to edit on the chart.', when: s => s.execView && viewOf(s) === 'gantt' },
     { type: 'head', label: 'Size' },
     { k: 'canvas', type: 'select', label: 'Canvas size', kw: 'slide page paper dimensions aspect ratio 16:9 4:3 a4 letter widescreen', opts: CANVASES.map(c => [c.id, c.name]).concat([['custom', 'Custom size…']]) },
     { k: 'canvasW', type: 'number', label: 'Width (in)', sub: true, min: 3, max: 40, step: 0.1, kw: 'inches custom', when: s => s.canvas === 'custom' },
@@ -1184,6 +1192,23 @@ const DESIGN = [
     { k: 'title', type: 'text', label: 'Title', sub: true, ph: 'Chart title', kw: 'heading name', when: s => s.showTitle && !s.titleAuto },
     { k: '_headNote', type: 'note', label: 'The title is written from the plan: where the finish stands (against the baseline or the overall status), then the biggest issue or the next milestone. It updates as the plan changes; type over it on the chart to take it back.', when: s => s.showTitle && s.titleAuto },
     { k: 'titleScale', type: 'seg', label: 'Title size', num: true, dep: 'showTitle', kw: 'heading font big small large', opts: [[0.8, 'Small'], [1, 'Regular'], [1.3, 'Large']], when: s => s.showTitle },
+  ]],
+  ['roadmap', 'Roadmap', [
+    { k: 'rmTasks', type: 'toggle', label: 'Tasks on the cards', kw: 'roadmap card list items' },
+    { k: 'rmOwners', type: 'toggle', label: 'Owners', kw: 'roadmap assignees people' },
+    { k: 'rmStatus', type: 'toggle', label: 'Status dots', kw: 'roadmap rag health' },
+    { k: 'rmProgress', type: 'toggle', label: 'Progress bars', kw: 'roadmap percent complete' },
+    { k: '_rmNote', type: 'note', label: 'Drag a card to another column, or up and down to reorder it (the plan’s order follows), or select one and press ← →. Click a selected card’s name to rename it. Until it is moved, a card sits where its dates put it: started → Now, starting within three months → Next, after that → Later. Dates stay in the Gantt.' },
+  ]],
+  ['statusview', 'Status update', [
+    { k: 'stAuto', type: 'toggle', label: 'Fill “Next 2 weeks” from the plan', kw: 'status next steps automatic upcoming' },
+    { k: 'stOwners', type: 'toggle', label: 'Owners under each area', kw: 'status assignees people' },
+    { k: '_stNote', type: 'note', label: 'Click a health dot to step through the statuses, and click Next 2 weeks or Risks to type them (separate points with ;). An area’s progress adds up its tasks. Lateness is measured against the baseline when there is one, otherwise against the date marker’s date, or today.' },
+  ]],
+  ['team', 'Team', [
+    { k: 'teamClash', type: 'toggle', label: 'Flag double-booking', kw: 'team clash overlap overallocated conflict' },
+    { k: 'teamFree', type: 'toggle', label: 'Shade free weeks', kw: 'team availability capacity idle' },
+    { k: '_tmNote', type: 'note', label: 'One row per person, from each task’s assignees. Drag a bar to someone else’s row to hand it over; its dates stay as they are. Weekends never count as a clash.' },
   ]],
   ['timeline', 'Timeline', [
     { type: 'head', label: 'Scale' },
@@ -1376,12 +1401,15 @@ function daysOffAction(btn) {
 /** one line per section, shown when it is collapsed */
 function designSummary(id, S) {
   const cv = canvasOf(S);
-  if (id === 'canvas') return `${cv.name} · ${S.fit === 'fixed' ? 'fixed height' : 'fits content'}`;
+  if (id === 'canvas') return `${viewOf(S) !== 'gantt' ? VIEW_NAMES[viewOf(S)] + ' · ' : ''}${cv.name} · ${S.fit === 'fixed' ? 'fixed height' : 'fits content'}`;
   if (id === 'timeline') return [{ days: 'Days', weeks: 'Weeks', sprints: 'Sprints', months: 'Months', quarters: 'Quarters' }[S.scale] || '', S.rangeMode === 'fixed' ? 'fixed span' : 'fits tasks'].filter(Boolean).join(' · ');
   if (id === 'tasks') return [S.pack ? 'in sequence' : '', S.pack || S.taskLabels === 'bars' ? 'names on bars' : 'names left', S.assignees ? 'assignees' : '', S.deps ? (S.criticalPath ? 'critical path' : 'dependencies') : ''].filter(Boolean).join(' · ');
   if (id === 'milestones') return [S.keyStrip ? 'key strip' : '', S.msLines ? 'guide lines' : '', S.msAlign && S.msAlign !== 'auto' ? 'at ' + ({ start: 'day start', middle: 'middle', end: 'day end' }[S.msAlign] || S.msAlign) : ''].filter(Boolean).join(' · ') || 'diamonds only';
   if (id === 'progress') return [S.todayLine ? 'date marker' : '', S.progress ? (S.progressSource === 'marker' ? 'progress to marker' : 'progress per bar') : '', S.daysLeft || S.planDaysLeft ? 'days left' : ''].filter(Boolean).join(' · ') || 'nothing on';
   if (id === 'status') return [S.showStatus ? 'status dots' : '', S.blockedWaiting || S.blockedLegend ? 'blocked' : '', S.showChanges ? 'baseline' : ''].filter(Boolean).join(' · ') || 'nothing on';
+  if (id === 'roadmap') return [S.rmTasks !== false ? 'tasks' : '', S.rmOwners !== false ? 'owners' : '', S.rmStatus !== false ? 'status' : '', S.rmProgress ? 'progress' : ''].filter(Boolean).join(' · ') || 'names only';
+  if (id === 'statusview') return [S.stAuto !== false ? 'next steps from the plan' : '', S.stOwners !== false ? 'owners' : ''].filter(Boolean).join(' · ') || 'as typed';
+  if (id === 'team') return [S.teamClash !== false ? 'clashes' : '', S.teamFree !== false ? 'free weeks' : ''].filter(Boolean).join(' · ') || 'bars only';
   if (id === 'colour') return `<span class="gdots">${paletteOf(S).colors.slice(0, 7).map(c => `<i style="background:${c}"></i>`).join('')}</span>`;
   if (id === 'text') return [S.font, S.textAuto === false ? S.textPt + ' pt' : '', { upper: 'UPPER', title: 'Title Case' }[S.textCase] || ''].filter(Boolean).join(' · ');
   return '';
@@ -1526,7 +1554,11 @@ function syncDesign() {
     else inp.value = S[k] == null ? '' : S[k];
   });
   applySearch();
+  // each view has its own sections; Canvas, Colour and Text are shared
+  const v = viewOf(S);
+  $$('.group', designEl).forEach(g => { const only = SECTION_VIEW[g.dataset.sec]; if (only && only !== v) g.hidden = true; });
 }
+const SECTION_VIEW = { roadmap: 'roadmap', statusview: 'status', team: 'team', timeline: 'gantt', tasks: 'gantt', milestones: 'gantt', progress: 'gantt', status: 'gantt' };
 /** if the marker's date was never chosen and today falls outside the timeline, put it mid-way through what is shown, where progress reads sensibly */
 function ensureMarkerInView() {
   const S = state.settings;
@@ -1706,7 +1738,7 @@ function loadScript(src) {
   if (!loaded[src]) loaded[src] = new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => { delete loaded[src]; rej(new Error('Failed to load ' + src)); }; document.head.appendChild(s); });
   return loaded[src];
 }
-const fileBase = () => (state.settings.title || 'gantt').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'gantt';
+const fileBase = () => ((state.settings.title || 'gantt').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'gantt') + (inView() ? '-' + viewOf(state.settings) : '');
 function download(blob, name) {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob); a.download = name;
@@ -2143,6 +2175,7 @@ document.addEventListener('keydown', e => {
   }
   else if (!inField && sel && !mod && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
     e.preventDefault();
+    if (inView()) { viewArrow(e.key === 'ArrowRight' ? 1 : -1); return; } // dates are changed in the Gantt
     if (e.shiftKey) { // Shift + → grows the selected task or subtask by a day, Shift + ← shrinks it (never below one day)
       const grow = e.key === 'ArrowRight';
       derive(state.rows).filter(n => selIds().includes(n.row.id) && !n.hasKids && !n.milestone).forEach(n => { n.row.end = grow ? n.row.end + 1 : Math.max(n.row.start, n.row.end - 1); });
@@ -3388,7 +3421,7 @@ function hoverLayerHtml() {
   [hover, hint, popMark].filter(Boolean).forEach(h => {
     if (h.id && !picked.includes(h.id)) {
       const n = scene.info.find(x => x.row.id === h.id);
-      if (n) items.push({ t: 'rect', x: scene.pad - 10, y: n.y, w: scene.w - 2 * scene.pad + 20, h: n.h, r: 6, fill: SEL_RING, opacity: 0.045, ui: true });
+      if (n && n.y != null) items.push({ t: 'rect', x: scene.pad - 10, y: n.y, w: scene.w - 2 * scene.pad + 20, h: n.h, r: 6, fill: SEL_RING, opacity: 0.045, ui: true });
       scene.outlines.filter(o => o.id === h.id).forEach(o => { items.push(...ringItems(o, SEL_RING, 1.5, 0.5)); if (o.resize) items.push(...gripItems(o, SEL_RING, 0.9, scene.k, scene.touch)); });
     }
     if (h.kinds) scene.outlines.filter(o => h.kinds.includes(o.kind)).forEach(o => items.push(...ringItems(o, SEL_RING, 1.5, 0.6)));
@@ -3977,6 +4010,213 @@ if (lookbar) {
   if (typeof ResizeObserver === 'function') new ResizeObserver(() => { lookbar.classList.toggle('narrow', lookbar.clientWidth < 1000); edge(); }).observe(lookbar);
   lookbar.edge = edge;
 }
+
+// ---------------------------------------------------------------- views: Roadmap, Status, Team
+// The toggle above the chart switches settings.view; the scenes come from views.js. In those views the chart's own pointer handlers
+// (made for bars on a timeline) stand aside: these run first (capture phase) and stop the event. Selection is shared with the Gantt
+// and the Plan panel, so what was selected stays selected when the view changes.
+const inView = () => viewOf(state.settings) !== 'gantt';
+const VIEW_HINTS = {
+  gantt: '',
+  roadmap: 'Drag cards between columns or up and down · click a selected card’s name to rename it',
+  status: 'Click a dot to change health · click Next 2 weeks or Risks to type them',
+  team: 'Drag a bar to someone else’s row to hand it over · click a selected bar for its details',
+};
+let vdrag = null;
+function syncViewbar() {
+  const v = viewOf(state.settings), bar = $('#viewbar');
+  if (document.body.dataset.view !== v) document.body.dataset.view = v;
+  if (!bar) return;
+  $$('[data-view]', bar).forEach(b => { const on = b.dataset.view === v; b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); });
+  const h = $('#view-hint');
+  if (h && h.textContent !== VIEW_HINTS[v]) h.textContent = VIEW_HINTS[v];
+}
+function setView(v) {
+  if (!VIEWS.includes(v) || viewOf(state.settings) === v) return;
+  closePop(); closeMenu(); hideQuickTip();
+  track('view-' + v);
+  setSetting('view', v);
+  syncAddNote();
+}
+$('#viewbar').addEventListener('click', e => { const b = e.target.closest('[data-view]'); if (b) setView(b.dataset.view); });
+$('#viewbar').addEventListener('keydown', e => { // ← → move along the tabs
+  if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+  e.preventDefault(); e.stopPropagation();
+  const i = VIEWS.indexOf(viewOf(state.settings)), v = VIEWS[(i + (e.key === 'ArrowRight' ? 1 : VIEWS.length - 1)) % VIEWS.length];
+  setView(v);
+  const b = $(`#viewbar [data-view="${v}"]`); if (b) b.focus();
+});
+/** the pointer in chart units */
+const chartPt = e => { const b = svg.getBoundingClientRect(), k = scene.w / b.width; return { x: (e.clientX - b.left) * k, y: (e.clientY - b.top) * k }; };
+const hitEl = (role, id) => $(`#chart [data-role="${role}"][data-id="${CSS.escape(id)}"]`);
+/** rename in place, where the name is drawn (a card or a status line); elsewhere through the item's popover */
+function viewEditName(id) {
+  const el = hitEl('rm-name', id) || hitEl('st-name', id), r = state.rows[rowIndex(id)];
+  if (!r) return;
+  if (el) {
+    const rect = el.getBoundingClientRect(), s = rect.width ? svg.getBoundingClientRect().width / scene.w : 1;
+    inlineEdit({ left: rect.left, top: rect.top, width: rect.width, height: rect.height }, r.name, Math.max(12, scene.fs * 1.02 * s), 700, v => { r.name = v; renderChart(); renderOutline(); });
+    return;
+  }
+  const bar = hitEl('tm-bar', id);
+  if (bar) { openPop('row', bar.getBoundingClientRect(), id); const inp = $('#pop-name'); if (inp) { inp.focus(); inp.select(); } return; }
+  focusName(id, true); // not drawn in this view: the Plan panel has it
+}
+/** Status: click the dot to step through the plan's statuses, best to worst, then none */
+function cycleHealth(id) {
+  const r = state.rows[rowIndex(id)];
+  if (!r) return;
+  const order = STATUS_ORDER, next = order[(order.indexOf(STATUS[r.status] ? r.status : null) + 1) % order.length];
+  if (next) r.status = next; else delete r.status;
+  commit(); refresh();
+}
+/** Status: type the next steps or the risks of an area (points separated by ;) */
+function editViewText(id, key, rect) {
+  const r = state.rows[rowIndex(id)];
+  if (!r) return;
+  const s = svg.getBoundingClientRect().width / scene.w;
+  const api = inlineEdit({ left: rect.left + 4, top: rect.top + 6, width: Math.max(rect.width - 8, 260), height: Math.max(28, scene.fs * 1.9 * s) }, r[key] || '', Math.max(12, scene.fs * 0.9 * s), 500, v => {
+    if (v.trim()) r[key] = v.slice(0, 300); else delete r[key];
+    renderChart();
+  });
+  api.inp.placeholder = key === 'risks' ? 'Risks and issues — separate them with ;' : 'What happens in the next 2 weeks — separate points with ;';
+  api.inp.maxLength = 300;
+}
+/** Status: progress is typed on an item without tasks inside; an area's adds up its tasks */
+function editViewProgress(id, rect) {
+  const n = derive(state.rows).find(x => x.row.id === id);
+  if (!n) return;
+  if (n.hasKids) { toast('An area’s progress adds up its tasks: set it on them in the Plan panel or the Gantt'); select(id); return; }
+  const s = svg.getBoundingClientRect().width / scene.w;
+  const api = inlineEdit({ left: rect.left + 4, top: rect.top + 6, width: 90, height: Math.max(28, scene.fs * 1.9 * s) }, String(n.row.progress || 0), Math.max(12, scene.fs * 0.9 * s), 600, v => {
+    const p = parseInt(String(v).replace('%', ''), 10);
+    if (Number.isFinite(p)) { n.row.progress = clamp(p, 0, 100); renderChart(); }
+  });
+  api.inp.inputMode = 'numeric';
+}
+/** Roadmap: put a card in a column at a position among the cards there; the plan's order follows */
+function roadmapDrop(id, col, index) {
+  const rows = state.rows, i = rowIndex(id);
+  if (i < 0) return;
+  const ref = viewRefDay(state.settings), info = derive(rows);
+  const others = info.filter(n => n.level === 0 && !n.milestone && n.row.id !== id && bucketOf(n, ref) === col).map(n => n.row.id);
+  rows[i].bucket = col;
+  const block = rows.splice(i, blockEnd(rows, i) - i);
+  let at = Math.min(i, rows.length);
+  if (index < others.length) at = rowIndex(others[index]);
+  else if (others.length) at = blockEnd(rows, rowIndex(others[others.length - 1]));
+  rows.splice(at, 0, ...block);
+}
+/** Roadmap: the column and position under the pointer, read from where the cards were when the drag began */
+function roadmapTarget(geo, p, id) {
+  const cols = geo.cols;
+  let c = cols.findIndex(g => p.x < g.x + g.w + 9);
+  if (c < 0) c = cols.length - 1;
+  const list = cols[c].cards.filter(cd => cd.id !== id);
+  const index = list.filter(cd => cd.y + cd.h / 2 < p.y).length;
+  return { col: cols[c].id, index };
+}
+/** Team: hand a task from one person (key, '' for nobody) to another */
+function reassign(id, from, to) {
+  const r = state.rows[rowIndex(id)], lane = scene.team && scene.team.lanes.find(l => l.key === to);
+  if (!r || from === to) return;
+  let names = from ? splitNames(r.assignee).filter(x => x.toLowerCase() !== from) : [];
+  if (to && lane && !names.some(x => x.toLowerCase() === to)) names.push(lane.name);
+  r.assignee = names.join(', ');
+  const was = scene.team.lanes.find(l => l.key === from);
+  toast(`“${r.name || 'Untitled'}” moved from ${was && was.name ? was.name : 'unassigned'} to ${lane && lane.name ? lane.name : 'unassigned'}`);
+}
+const laneAt = y => (scene.team ? scene.team.lanes.find(l => y >= l.y && y < l.y + l.h) : null);
+/** ← → in the views: a roadmap card moves to the next column; elsewhere nothing (dates are changed in the Gantt) */
+function viewArrow(d) {
+  if (viewOf(state.settings) !== 'roadmap') return;
+  const n = derive(state.rows).find(x => x.row.id === sel);
+  if (!n || n.level !== 0 || n.milestone) return;
+  const i = BUCKET_IDS.indexOf(bucketOf(n, viewRefDay(state.settings))), j = clamp(i + d, 0, BUCKET_IDS.length - 1);
+  if (i === j) return;
+  n.row.bucket = BUCKET_IDS[j];
+  commit(); refresh();
+}
+svg.addEventListener('pointerdown', e => {
+  if (!inView()) return;
+  e.stopImmediatePropagation();
+  showTip(null);
+  if (e.button || !e.isPrimary || pinch) return;
+  const t = e.target.closest('[data-role]'), role = t && t.dataset.role, id = (t && t.dataset.id) || null;
+  if (!t || role === 'rm-col') { if (sel && !selecting) select(null); return; }
+  if (e.pointerType !== 'touch') e.preventDefault(); // a finger may still scroll the page
+  if (document.activeElement && document.activeElement !== document.body) { commit(); document.activeElement.blur(); }
+  vdrag = { role, id, x: e.clientX, y: e.clientY, p0: chartPt(e), moved: false, rect: t.getBoundingClientRect(), wasSel: !!id && sel === id && !multi.size, pid: e.pointerId, touch: e.pointerType === 'touch', mod: e.shiftKey ? 'range' : (e.ctrlKey || e.metaKey || selecting) ? 'toggle' : null };
+  if (role === 'rm-card' || role === 'rm-name' || role === 'tm-bar') vdrag.geo = scene.rm || scene.team;
+}, true);
+svg.addEventListener('pointermove', e => {
+  if (!inView()) return;
+  e.stopImmediatePropagation();
+  const d = vdrag;
+  if (!d) { // hover: ring what is under the pointer
+    if (e.pointerType === 'touch') return;
+    tipXY = [e.clientX, e.clientY];
+    const t = e.target.closest && e.target.closest('[data-role]'), role = t && t.dataset.role, id = t && t.dataset.id;
+    const next = id && !/^col:/.test(id) ? { id } : role === 'title' ? { roles: ['title'] } : null;
+    const key = next ? next.id || next.roles[0] : '';
+    if (key === hoverKey) { if (!tip.hidden) placeTip(); return; }
+    hoverKey = key; hover = next; drawHover();
+    showTip(role === 'title' ? 'title' : null);
+    return;
+  }
+  if (!d.geo) return;
+  if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < (d.touch ? 10 : 5)) return;
+  const p = chartPt(e), v = viewOf(state.settings);
+  if (!d.moved) {
+    if (d.touch && !d.wasSel) { vdrag = null; return; } // a finger drags only what is already selected; otherwise it scrolls
+    d.moved = true; closePop(); hover = null; hoverKey = ''; svg.classList.add('dragging');
+    try { svg.setPointerCapture(d.pid); } catch (err) { /* ignore */ }
+    const o = scene.outlines.filter(x => x.id === d.id);
+    const own = o.find(x => d.p0.y >= x.y && d.p0.y <= x.y + x.h) || o[0];
+    d.x0 = own ? own.x + 3 : 0; d.y0 = own ? own.y + 3 : 0;
+    if (v === 'team') { const l = laneAt(d.p0.y); d.from = l ? l.key : null; }
+  }
+  if (v === 'roadmap') { const tg = roadmapTarget(d.geo, p, d.id); d.rm = { id: d.id, col: tg.col, index: tg.index, dx: p.x - d.p0.x, dy: p.y - d.p0.y, x0: d.x0, y0: d.y0 }; }
+  else if (v === 'team') {
+    const l = d.geo.lanes.find(x => p.y >= x.y && p.y < x.y + x.h);
+    d.team = { id: d.id, from: d.from, to: l && l.key !== d.from ? l.key : null, dy: p.y - d.p0.y, y0: d.y0 };
+  }
+  renderChart();
+}, true);
+svg.addEventListener('pointerup', e => {
+  if (!inView()) return;
+  e.stopImmediatePropagation();
+  const d = vdrag;
+  vdrag = null;
+  svg.classList.remove('dragging');
+  if (!d) return;
+  if (d.moved) {
+    if (d.rm) roadmapDrop(d.id, d.rm.col, d.rm.index);
+    else if (d.team && d.team.to != null) reassign(d.id, d.from, d.team.to);
+    if (sel !== d.id) { sel = d.id; multi = new Set(); }
+    commit(); refresh();
+    return;
+  }
+  const { role, id } = d;
+  if (role === 'title') { editTitle(d.rect); return; }
+  if (!id) return;
+  if (d.mod) { multiSelect(id, d.mod); return; }
+  if (role === 'st-health') { cycleHealth(id); return; }
+  if (role === 'st-next') { select(id, { quiet: true }); editViewText(id, 'nextSteps', d.rect); return; }
+  if (role === 'st-risks') { select(id, { quiet: true }); editViewText(id, 'risks', d.rect); return; }
+  if (role === 'st-progress') { select(id, { quiet: true }); editViewProgress(id, d.rect); return; }
+  if ((role === 'rm-name' || role === 'st-name') && d.wasSel) { viewEditName(id); return; }
+  if (role === 'rm-card' && d.wasSel) { openPop('row', d.rect, id, d.x - 60); return; }
+  if (role === 'tm-bar' && d.wasSel) { openPop('row', d.rect, id, d.x - 60); return; }
+  select(id);
+}, true);
+svg.addEventListener('pointercancel', e => {
+  if (!inView()) return;
+  e.stopImmediatePropagation();
+  const was = vdrag && vdrag.moved;
+  vdrag = null; svg.classList.remove('dragging');
+  if (was) renderChart();
+}, true);
 
 // ---------------------------------------------------------------- go
 { // the tips card: ⌘ on a Mac, and it remembers whether it was left open

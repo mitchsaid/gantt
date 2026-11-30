@@ -756,3 +756,24 @@ label.exp-row { cursor: pointer; }
 .exp-note { margin: -4px 0 0; font-size: 12px; color: var(--muted); line-height: 1.45; }
 .exp-note:empty { display: none; }
 @media (max-width: 440px) { .exp-row { flex-wrap: wrap; } .exp-row .seg { flex: 1 1 100%; } }
+
+/* views: the Gantt | Roadmap | Status | Team toggle above the chart, and what each view leaves out */
+.chart-col { margin-top: 0; } /* the toggle stays put when the view changes */
+.viewbar { display: flex; align-items: center; gap: 14px; margin-bottom: 10px; position: sticky; left: 0; width: max-content; max-width: 100%; min-width: 100%; }
+.view-seg { display: inline-flex; background: #e7e9ef; border-radius: 10px; padding: 3px; gap: 2px; flex: none; }
+.view-seg button { border: 0; background: none; border-radius: 7px; height: 30px; padding: 0 16px; font-size: 13px; font-weight: 500; color: #4b5563; white-space: nowrap; }
+.view-seg button:hover { color: var(--text); }
+.view-seg button.on { background: #fff; color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgba(20, 24, 40, 0.16); }
+.view-seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.view-hint { color: #9096a3; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+body:not([data-view="gantt"]) #lookbar, body:not([data-view="gantt"]) .chart-add, body:not([data-view="gantt"]) #marker-jump, body:not([data-view="gantt"]) #guide { display: none !important; }
+#chart [data-role^="rm-"], #chart [data-role^="st-"], #chart [data-role="tm-bar"] { cursor: pointer; }
+#chart [data-role="rm-card"], #chart [data-role="tm-bar"] { cursor: grab; }
+#chart [data-role="st-next"], #chart [data-role="st-risks"], #chart [data-role="st-progress"] { cursor: text; }
+#chart [data-role="rm-col"], #chart [data-role="st-schedule"] { cursor: default; }
+@media (max-width: 860px) {
+  .viewbar { width: calc(100vw - 28px); min-width: 0; max-width: none; margin-bottom: 8px; }
+  .view-seg { display: flex; flex: 1; }
+  .view-seg button { flex: 1; padding: 0 6px; height: 32px; font-size: 13px; }
+  .view-hint { display: none; }
+}

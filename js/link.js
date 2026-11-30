@@ -58,6 +58,9 @@ function linkPlanObject(st) {
     if (r.color != null) o.color = r.color;
     if (r.msAlign != null) o.msAlign = r.msAlign;
     if (r.newLine) o.newLine = true;
+    if (r.bucket) o.bucket = r.bucket;
+    if (r.nextSteps) o.nextSteps = r.nextSteps;
+    if (r.risks) o.risks = r.risks;
     const after = (r.deps || []).map(d => num.get(d)).filter(Boolean);
     if (after.length) o.after = after;
     while (stack.length > r.level) stack.pop();
@@ -208,6 +211,9 @@ function linkPlanToState(o, style) {
     if (typeof it.msAlign === 'string') row.msAlign = it.msAlign;
     if (it.keepTask === true && level === 0) row.keepTask = true;
     if (it.newLine === true) row.newLine = true;
+    if (typeof it.bucket === 'string' && BUCKET_IDS.includes(it.bucket.toLowerCase())) row.bucket = it.bucket.toLowerCase();
+    if (text(it.nextSteps, 300)) row.nextSteps = it.nextSteps.slice(0, 300);
+    if (text(it.risks, 300)) row.risks = it.risks.slice(0, 300);
     const after = it.after == null ? [] : Array.isArray(it.after) ? it.after : [it.after];
     rows.push(row); pending.push([row, it.id == null ? null : String(it.id), after.map(a => String(a).trim()).filter(Boolean)]);
     walk(kids, level + 1);
@@ -219,7 +225,8 @@ function linkPlanToState(o, style) {
   pending.forEach(([r, , after]) => { r.deps = [...new Set(after.map(a => byId.get(a) || byName.get(a.toLowerCase())).filter(id => id && id !== r.id))]; });
   const settings = Object.assign({}, DEFAULT_SETTINGS, style || {}, { title: String(o.title == null ? 'Project plan' : o.title).slice(0, 120) });
   if (typeof o.status === 'string') settings.projectStatus = o.status.toLowerCase();
-  if (!style) { // a plan an AI wrote from scratch: show what it filled in
+  if (typeof o.view === 'string' && VIEWS.includes(o.view.toLowerCase()) && !(style && style.view)) settings.view = o.view.toLowerCase(); // which view opens
+  if (!style || !Object.keys(style).some(k => k !== 'view')) { // a plan an AI wrote from scratch (perhaps naming only the view): show what it filled in
     const has = f => rows.some(f);
     Object.assign(settings, { assignees: has(r => r.assignee), progress: has(r => r.progress > 0), deps: has(r => r.deps.length) });
   }

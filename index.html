@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link id="font-link" rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
-<link rel="stylesheet" href="css/style.css?v=135">
+<link rel="stylesheet" href="css/style.css?v=136">
 </head>
 <body>
 <div class="ai-note" aria-hidden="true">
@@ -19,6 +19,7 @@
 <p>The link: https://slideline.co/#plan=&lt;plan JSON&gt;&amp;style=&lt;design&gt;. The JSON is written with ' for quotes and _ for spaces (or as standard JSON, percent-encoded). The style part is optional; leave it out for a new plan. Nothing is uploaded and no account is needed.</p>
 <p>Plan: {'title':'…','items':[…]}. Each item has 'name', and 'start' and 'end' as YYYY-MM-DD (end inclusive), or 'milestone':true with 'date'. Top-level items with 'items' inside are phases. Optional per item: 'owner', 'progress' (0–100), 'status' ('green', 'amber' or 'red'), 'id', and 'after' (ids or names of items it waits for). Keep the link under about 6,000 characters.</p>
 <p>Example: https://slideline.co/#plan={'title':'Launch','items':[{'name':'Build','items':[{'id':1,'name':'Design','start':'2027-01-04','end':'2027-01-15','owner':'Ana'},{'name':'Develop','start':'2027-01-18','end':'2027-02-12','after':[1]}]},{'name':'Go-live','milestone':true,'date':'2027-02-15'}]}</p>
+<p>Views: add &amp;style=view:roadmap (Now / Next / Later cards; per area 'bucket'), view:status (status update; per area 'status', 'nextSteps', 'risks') or view:team (who is on what; every task needs an 'owner'). Leave it out for a Gantt chart.</p>
 <p>Full format, editing rules and limits: https://slideline.co/llms.txt</p>
 </div>
 <header class="topbar">
@@ -91,6 +92,15 @@
   <section class="stage-wrap">
     <div class="stage" id="stage">
       <div class="chart-col" id="chart-col">
+        <div class="viewbar" id="viewbar">
+          <div class="view-seg" role="tablist" aria-label="View">
+            <button role="tab" data-view="gantt" title="Dates on a timeline: the full plan">Gantt</button>
+            <button role="tab" data-view="roadmap" title="Areas as cards in Now, Next and Later, without dates">Roadmap</button>
+            <button role="tab" data-view="status" title="Health, progress, lateness, next steps and risks for each area">Status</button>
+            <button role="tab" data-view="team" title="Who is on what, week by week: clashes and free time">Team</button>
+          </div>
+          <span class="view-hint" id="view-hint"></span>
+        </div>
         <div class="lookbar" id="lookbar" role="toolbar" aria-label="Chart look">
           <button class="lb-time" id="qs-span" aria-pressed="false" data-tip="Timeline" data-tip-sub="Its span, periods and date format"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="11" rx="2"/><path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3"/></svg><span class="qs-span-k">Timeline</span><span id="qs-span-text"></span></button>
           <span class="lb-sep" aria-hidden="true"></span>
@@ -175,8 +185,9 @@
 
 <div id="toast" class="toast" hidden></div>
 
-<script src="js/core.js?v=135"></script>
-<script src="js/link.js?v=135"></script>
-<script src="js/app.js?v=135"></script>
+<script src="js/core.js?v=136"></script>
+<script src="js/link.js?v=136"></script>
+<script src="js/views.js?v=136"></script>
+<script src="js/app.js?v=136"></script>
 </body>
 </html>
