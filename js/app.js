@@ -1332,7 +1332,7 @@ const DESIGN = [
   ['statusview', 'Status update', [
     { k: 'stAuto', type: 'toggle', label: 'Fill “Next 2 weeks” from the plan', kw: 'status next steps automatic upcoming' },
     { k: 'stOwners', type: 'toggle', label: 'Owners under each area', kw: 'status assignees people' },
-    { k: '_stNote', type: 'note', label: 'Click a health dot to step through the statuses, and click Next 2 weeks or Risks to type them (separate points with ;). An area’s progress adds up its tasks. Lateness is measured against the baseline when there is one, otherwise against the date marker’s date, or today.' },
+    { k: '_stNote', type: 'note', label: 'Click a health dot to pick a status from the plan’s list (Status → Edit statuses… changes the list), and click Next 2 weeks or Risks to type them (separate points with ;). An area’s progress adds up its tasks. Lateness is measured against the baseline when there is one, otherwise against the date marker’s date, or today.' },
   ]],
   ['team', 'Team', [
     { k: 'teamClash', type: 'toggle', label: 'Flag double-booking', kw: 'team clash overlap overallocated conflict' },
@@ -4256,7 +4256,7 @@ const inView = () => viewOf(state.settings) !== 'gantt';
 const VIEW_HINTS = {
   gantt: '',
   roadmap: 'Drag a card to another column to move its dates there · click a selected name to rename it',
-  status: 'Click a dot to change health · click Next 2 weeks or Risks to type them',
+  status: 'Click a dot to pick its health · click Next 2 weeks or Risks to type them',
   team: 'Click a person to select their tasks · drag a bar to someone else’s row to hand it over, or its ends to change its dates · click a selected bar to rename it',
 };
 let vdrag = null;
@@ -4323,13 +4323,17 @@ function cellRect(role, id, was) {
   const el = hitEl(role, id), r = el && el.getBoundingClientRect();
   return r && r.width && r.height ? r : was;
 }
-/** Status: click the dot to step through the plan's statuses, best to worst, then none */
-function cycleHealth(id) {
-  const r = state.rows[rowIndex(id)];
-  if (!r) return;
-  const order = STATUS_ORDER, next = order[(order.indexOf(STATUS[r.status] ? r.status : null) + 1) % order.length];
-  if (next) r.status = next; else delete r.status;
-  commit(); refresh();
+/** Status: click the health cell for a menu of the plan's statuses (and Not set), so any one is a single pick away.
+ *  The menu is the selection bar's status menu: the row is selected first, and the menu hangs from where the dot is drawn. */
+const healthAnchor = document.createElement('div');
+healthAnchor.className = 'menu-anchor'; healthAnchor.setAttribute('aria-hidden', 'true');
+document.body.appendChild(healthAnchor);
+function healthMenu(id, rect) {
+  if (rowIndex(id) < 0) return;
+  select(id, { quiet: true });
+  const s = svg.getBoundingClientRect().width / scene.w, h = Math.min(rect.height, Math.max(24, scene.fs * 2 * s));
+  Object.assign(healthAnchor.style, { left: rect.left + 'px', top: rect.top + 'px', width: Math.min(rect.width, 230) + 'px', height: h + 'px' });
+  toggleMenu('bstatus', healthAnchor);
 }
 /** Status: type the next steps or the risks of an area (points separated by ;) */
 function editViewText(id, key, rect) {
@@ -4496,7 +4500,7 @@ svg.addEventListener('pointerup', e => {
   if (!id) return;
   if (role === 'tm-person') { pickPerson(id.slice(3), !!d.mod); return; }
   if (d.mod) { multiSelect(id, d.mod); return; }
-  if (role === 'st-health') { cycleHealth(id); return; }
+  if (role === 'st-health') { healthMenu(id, cellRect(role, id, d.rect)); return; }
   if (role === 'st-next') { select(id, { quiet: true }); editViewText(id, 'nextSteps', cellRect(role, id, d.rect)); return; }
   if (role === 'st-risks') { select(id, { quiet: true }); editViewText(id, 'risks', cellRect(role, id, d.rect)); return; }
   if (role === 'st-progress') { select(id, { quiet: true }); editViewProgress(id, cellRect(role, id, d.rect)); return; }

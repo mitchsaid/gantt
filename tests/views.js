@@ -94,9 +94,21 @@ const { chromium } = require('playwright');
   // status: health dot, next steps, risks
   await p.click('#viewbar [data-view="status"]'); await p.waitForTimeout(300);
   const hb = await box('st-health', design);
+  await p.mouse.click(hb.l + 20, hb.t + 20); await p.waitForTimeout(150); // a menu of the statuses, under the dot: one pick sets any of them
+  const hm = await p.evaluate(() => { const m = document.querySelector('.pop-menu:not([hidden])'); if (!m) return null; const r = m.getBoundingClientRect(); return { items: [...m.querySelectorAll('[data-bstatus]')].map(b => b.textContent.replace('✓', '').trim()), l: Math.round(r.left), t: Math.round(r.top) }; });
+  console.log('health menu:', JSON.stringify(hm), 'cell at', Math.round(hb.l), Math.round(hb.t));
+  if (!hm || hm.items.length < 3 || Math.abs(hm.l - hb.l) > 30 || hm.t < hb.t || hm.t > hb.t + hb.h + 10) fail('health menu');
+  await p.screenshot({ path: (process.env.SHOTS || '.') + '/status-health-menu.png', clip: { x: Math.max(0, hb.l - 300), y: Math.max(0, hb.t - 60), width: 800, height: 300 } });
+  const off = await p.evaluate(() => [...document.querySelectorAll('.pop-menu [data-bstatus]')].map(b => b.dataset.bstatus).pop());
+  await p.click(`.pop-menu [data-bstatus="${off}"]`); await p.waitForTimeout(150); // straight to the last (worst) one, no cycling
+  console.log('Design health after one pick:', await p.evaluate(id => state.rows.find(r => r.id === id).status, design), '(picked', off + ')');
+  if (await p.evaluate(id => state.rows.find(r => r.id === id).status, design) !== off) fail('health pick');
   await p.mouse.click(hb.l + 20, hb.t + 20); await p.waitForTimeout(150);
+  await p.click('.pop-menu [data-bstatus=""]'); await p.waitForTimeout(150);
+  console.log('Not set clears it:', await p.evaluate(id => state.rows.find(r => r.id === id).status == null, design));
   await p.mouse.click(hb.l + 20, hb.t + 20); await p.waitForTimeout(150);
-  console.log('Design health after two clicks:', await p.evaluate(id => state.rows.find(r => r.id === id).status, design));
+  await p.click('.pop-menu [data-bstatus]:nth-of-type(3)'); await p.waitForTimeout(150);
+  console.log('Design health after picking the second status:', await p.evaluate(id => state.rows.find(r => r.id === id).status, design));
   const rb = await box('st-risks', design);
   await p.mouse.click(rb.x, rb.t + 14); await p.waitForTimeout(150);
   await p.keyboard.type('Brand guidelines late; Client on holiday'); await p.keyboard.press('Enter'); await p.waitForTimeout(200);

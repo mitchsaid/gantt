@@ -564,6 +564,7 @@ html { touch-action: pan-x pan-y; }
 .lb-ib:disabled { opacity: 0.35; cursor: default; background: none; }
 .lb-tg { flex: none; height: 28px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: 7px; background: #fff; font: inherit; font-size: 12px; font-weight: 500; color: #6b7280; margin-left: 3px; }
 .lb-tg:hover { background: #f4f5f8; }
+.menu-anchor { position: fixed; pointer-events: none; visibility: hidden; } /* where a menu opened from the chart hangs */
 .lb-tg.on { border-color: transparent; background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .lb-ts { flex: none; height: 30px; min-width: 46px; padding: 0 6px; border: 0; border-radius: 7px; background: none; font-size: 12px; font-weight: 600; color: #3b4252; font-variant-numeric: tabular-nums; }
 .lb-colour, .lb-pal { flex: none; display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 9px 0 7px; border: 0; border-radius: 7px; background: none; font-size: 12.5px; font-weight: 600; color: #3b4252; }
