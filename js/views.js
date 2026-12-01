@@ -496,6 +496,9 @@ function teamScene(state, opts) {
       free++;
       items.push({ t: 'rect', x: X(a) + 2, y: top + 3, w: colW - 4, h: laneH - 6, r: 4, fill: mix(GREEN, surface, 0.91) });
     }
+    // the person can be picked: clicking the name selects every task they're on (a ring shows when that's the selection)
+    const pid = 'tm:' + l.key, picked = l.tasks.length && f.sel.size === new Set(l.tasks.map(n => n.row.id)).size && l.tasks.every(n => f.sel.has(n.row.id));
+    if (picked) items.push({ t: 'rect', x: pad - 6, y: top + 3, w: labelW - 4, h: laneH - 6, r: 8, fill: SEL_RING, opacity: 0.08, ui: true });
     // the person
     const cy = top + lanePad + barH / 2;
     if (l.key !== '') {
@@ -504,6 +507,10 @@ function teamScene(state, opts) {
       items.push({ t: 'text', x: pad + av / 2, y: cy, text: initials(l.name).slice(0, 2), size: Math.round(av * 0.42), weight: 700, fill: onColor(avc), anchor: 'middle' });
     } else f.dot(pad + av / 2, cy, av / 2, null);
     const lx = pad + av + 10, lw = labelW - av - 20;
+    if (f.live) {
+      items.push({ t: 'rect', x: pad - 6, y: top + 3, w: labelW - 4, h: laneH - 6, hit: true, role: 'tm-person', id: pid });
+      f.outlines.push({ id: pid, kind: 'person', x: pad - 3, y: top + 6, w: labelW - 10, h: laneH - 12, r: 6 });
+    }
     items.push({ t: 'text', x: lx, y: cy - (subS * 0.55), text: fitText(l.name || 'Unassigned', lw, nameS, 700, font), size: nameS, weight: 700, fill: l.key === '' ? muted : text, anchor: 'start' });
     const bits = [`${l.tasks.length} ${l.tasks.length === 1 ? 'task' : 'tasks'}`];
     if (clashes.length) bits.push(`${clashes.length} ${clashes.length === 1 ? 'clash' : 'clashes'}`);

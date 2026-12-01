@@ -16,7 +16,7 @@ const { chromium } = require('playwright');
   await p.click('#viewbar [data-view="roadmap"]'); await p.waitForTimeout(300);
   const vis = await p.evaluate(() => ({ view: state.settings.view, body: document.body.dataset.view, lookbar: getComputedStyle(document.querySelector('#lookbar')).display, sections: [...document.querySelectorAll('#design .group')].filter(g => !g.hidden).map(g => g.dataset.sec).join(',') }));
   console.log('roadmap on:', JSON.stringify(vis));
-  if (vis.view !== 'roadmap' || vis.lookbar !== 'none' || !vis.sections.includes('roadmap') || vis.sections.includes('timeline')) fail('roadmap toggle');
+  if (vis.view !== 'roadmap' || vis.lookbar === 'none' || !vis.sections.includes('roadmap') || vis.sections.includes('timeline')) fail('roadmap toggle');
 
   const launch = await idOf('Launch'), design = await idOf('Design'), build = await idOf('Build');
   const k = await p.evaluate(() => document.querySelector('#chart').getBoundingClientRect().width / scene.w);

@@ -1337,7 +1337,7 @@ const DESIGN = [
   ['team', 'Team', [
     { k: 'teamClash', type: 'toggle', label: 'Flag double-booking', kw: 'team clash overlap overallocated conflict' },
     { k: 'teamFree', type: 'toggle', label: 'Shade free weeks', kw: 'team availability capacity idle' },
-    { k: '_tmNote', type: 'note', label: 'One row per person, from each task’s assignees. Drag a bar to someone else’s row to hand it over, or drag either end of it to change its dates. Click a selected bar to rename it. Weekends never count as a clash.' },
+    { k: '_tmNote', type: 'note', label: 'One row per person, from each task’s assignees. Click a person’s name to select everything they’re on (Shift or Ctrl/⌘ adds another person), then use the selection bar to change who’s on it, its status and more. Drag a bar to someone else’s row to hand it over, or drag either end of it to change its dates. Click a selected bar to rename it. Weekends never count as a clash.' },
   ]],
   ['timeline', 'Timeline', [
     { type: 'head', label: 'Scale' },
@@ -3493,7 +3493,7 @@ function selBarHtml(n, countId, inPanel) { // the Plan panel's copy leaves out D
 function syncSelBar() {
   const n = selIds().length, bar = $('#selbar'), pb = $('#plan-selbar');
   if (!bar) return;
-  bar.hidden = !(n >= 2 || selecting);
+  bar.hidden = !(n >= 2 || selecting || (n === 1 && viewOf(state.settings) === 'team')); // the Team view has no popover: the bar is how a task's people change
   if (!bar.hidden) { const h = selBarHtml(n, 'selbar-count'); if (bar.innerHTML !== h) bar.innerHTML = h; placeSelBar(); }
   if (pb) { pb.hidden = !selecting; if (selecting) { const h = selBarHtml(n, null, true); if (pb.innerHTML !== h) pb.innerHTML = h; } }
   const pbtn = $('#plan-select');
@@ -3568,7 +3568,7 @@ function placeSelBar() {
   if (!host) return;
   const hr = host.getBoundingClientRect();
   let top = Infinity, bottom = -Infinity, left = Infinity, right = -Infinity;
-  selIds().forEach(id => $$(`#chart [data-role="move"][data-id="${id}"]`).forEach(el => {
+  selIds().forEach(id => $$(['move', 'tm-bar', 'rm-card', 'st-name'].map(r => `#chart [data-role="${r}"][data-id="${id}"]`).join(', ')).forEach(el => {
     const r = el.getBoundingClientRect();
     top = Math.min(top, r.top); bottom = Math.max(bottom, r.bottom); left = Math.min(left, r.left); right = Math.max(right, r.right);
   }));
@@ -3765,9 +3765,9 @@ function changeSummary(n) {
 function extraValue(k, n) {
   const r = n.row, S = state.settings;
   if (k === 'progress') return progressByMarker(S) ? 'Follows the marker' : Math.round(r.progress || 0) + '%';
-  if (k === 'deps') { const first = state.rows.find(x => x.id === r.deps[0]); return `After ${esc(first ? first.name || 'Untitled' : '…')}${r.deps.length > 1 ? ` +${r.deps.length - 1}` : ''}`; }
-  if (k === 'block') return `<span class="dotc" style="background:#d92d20"></span>${r.blockedNote && r.blockedNote.trim() ? esc(r.blockedNote.trim()) : '<span class="pv-empty">Add the reason</span>'}`;
-  if (k === 'note') return r.note && r.note.trim() ? `${r.noteOff ? '<span class="pv-empty">Private · </span>' : ''}${esc(r.note.trim())}` : '<span class="pv-empty">Empty</span>';
+  if (k === 'deps') { const first = state.rows.find(x => x.id === r.deps[0]); return `<span class="pv-t">After ${esc(first ? first.name || 'Untitled' : '…')}</span>${r.deps.length > 1 ? `<span class="pv-more">+${r.deps.length - 1}</span>` : ''}`; }
+  if (k === 'block') return `<span class="dotc" style="background:#d92d20"></span>${r.blockedNote && r.blockedNote.trim() ? `<span class="pv-t" title="${esc(r.blockedNote.trim())}">${esc(r.blockedNote.trim())}</span>` : '<span class="pv-empty">Add the reason</span>'}`;
+  if (k === 'note') return r.note && r.note.trim() ? `${r.noteOff ? '<span class="pv-empty">Private ·&nbsp;</span>' : ''}<span class="pv-t" title="${esc(r.note.trim())}">${esc(r.note.trim())}</span>` : '<span class="pv-empty">Empty</span>';
   if (k === 'key') return S.keyStrip ? 'In the strip' : 'Strip is off';
   if (k === 'ms') return MS_ALIGN_WORDS[r.msAlign] || 'Default';
   return '';
@@ -3779,7 +3779,7 @@ function propRowsHtml(n) {
   const stv = n.stat ? `<span class="dotc" style="background:${STATUS[n.stat][1]}"></span>${esc(STATUS[n.stat][0])}${n.statRolled ? '<span class="pv-empty">&nbsp;· from inside</span>' : ''}` : '<span class="pv-empty">Not set</span>';
   let h = '<div class="props">';
   h += prow('status', 'Status', stv, 'data-pmenu="status" aria-haspopup="menu" aria-expanded="false"', true);
-  h += prow('who', 'Assignees', names.length ? `${avatarsHtml(names)}${esc(names.join(', '))}` : '<span class="pv-empty">Add people</span>', 'data-ppage="who"');
+  h += prow('who', 'Assignees', names.length ? `${avatarsHtml(names)}<span class="pv-t">${esc(names.join(', '))}</span>` : '<span class="pv-empty">Add people</span>', 'data-ppage="who"');
   if (S.showChanges && n.changed && !n.isArea) h += prow('change', 'Changed', esc(changeSummary(n)), 'data-ppage="change"');
   EXTRAS.forEach(x => { if (x.can(n) && x.has(n, S)) h += prow(x.k, x.label, extraValue(x.k, n), `data-ppage="${x.k}"`); });
   h += '</div>';
@@ -4091,6 +4091,10 @@ const LB_ICON = {
 };
 const LB_HINTS = { task: { kinds: ['task', 'subtask'] }, ms: { kinds: ['ms'] }, area: { kinds: ['area'] }, timeline: { roles: ['timeline'] } }; // 'all' (font, text size) rings nothing: it would cover the whole chart
 function lookContext() {
+  if (viewOf(state.settings) !== 'gantt') { // Roadmap, Status, Team: what they draw with (font, size, palette, colours) and what they show
+    const ns = selIds().map(id => derive(state.rows).find(n => n.row.id === id)).filter(Boolean);
+    return ns.length ? { kind: 'vitem', ns } : { kind: 'view' };
+  }
   if (state.settings.execView) return { kind: 'none' };
   if (pop && pop.kind === 'timeline') return { kind: 'timeline' };
   const ids = selIds(), info = scene ? scene.info : [];
@@ -4144,6 +4148,7 @@ function lookHtml(c) {
   const size = ib('data-lb="ts" data-v="-0.5"', LB_ICON.smaller, 'Smaller text (all text on the chart)', null, 'all')
     + `<button class="lb-ts" data-lb="ts" data-v="auto" data-hint="all"${auto ? tipAttr(`Text size: automatic (${pt} pt)`, 'Follows the canvas size; − and + set your own') : tipAttr(`Text size: ${pt} pt`, 'Click to go back to the automatic size')}>${auto ? 'Auto' : pt + ' pt'}</button>`
     + ib('data-lb="ts" data-v="0.5"', LB_ICON.larger, 'Larger text (all text on the chart)', null, 'all');
+  if (c.kind === 'view' || c.kind === 'vitem') return viewLookHtml(c, { ib, sep, scope, more, size });
   if (c.kind === 'timeline') {
     return scope('Dates') + seg('scale', [['days', 'Days'], ['weeks', 'Weeks'], ['sprints', 'Sprints'], ['months', 'Months'], ['quarters', 'Qtrs']], 'timeline', 'Periods')
       + sep + `<span class="lb-lbl">At</span>` + seg('datePos', [['top', 'Top'], ['bottom', 'Bottom'], ['both', 'Both']], 'timeline', 'Where the dates sit')
@@ -4178,6 +4183,30 @@ function lookHtml(c) {
   }
   return h;
 }
+// The look bar in Roadmap, Status and Team: the same font, text size and palette as the Gantt (all three views draw with them), the
+// colour of what is selected, the corners of the Team view's bars, and switches for what the view shows. Timeline-only
+// controls (periods, label placement, milestone lines) stay with the Gantt.
+const VIEW_SHOWS = {
+  roadmap: [['rmDates', 'Dates', 'Dates on the cards'], ['rmTasks', 'Tasks', 'Tasks on the cards'], ['rmOwners', 'Owners', 'Owners on the cards'], ['rmStatus', 'Status', 'Status dots'], ['rmProgress', 'Progress', 'Progress bars']],
+  status: [['stOwners', 'Owners', 'Owners under each area'], ['stAuto', 'Auto next steps', 'Fill “Next 2 weeks” from the plan when it’s left blank']],
+  team: [['teamClash', 'Clashes', 'Flag double-booking'], ['teamFree', 'Free weeks', 'Shade free weeks']],
+};
+const VIEW_SECTION = { roadmap: 'roadmap', status: 'statusview', team: 'team' };
+function viewLookHtml(c, { ib, sep, scope, more, size }) {
+  const S = state.settings, v = viewOf(S);
+  const shows = (VIEW_SHOWS[v] || []).map(([k, l, tip]) => { const on = S[k] !== false; return `<button class="lb-tg${on ? ' on' : ''}" data-lb="vtoggle" data-k="${k}" aria-pressed="${on}"${tipAttr(tip, on ? 'Click to hide' : 'Click to show')}>${l}</button>`; }).join('');
+  const corners = v !== 'team' ? '' : sep + ['square', 'rounded', 'pill'].map(x => ib(`data-lb="set" data-k="corners" data-v="${x}"`, LB_ICON[{ square: 'cSq', rounded: 'cRd', pill: 'cPill' }[x]], { square: 'Square corners', rounded: 'Rounded corners', pill: 'Pill-shaped' }[x] + ' on the bars', S.corners === x)).join('');
+  let h;
+  if (c.kind === 'vitem') {
+    const info = derive(state.rows), many = c.ns.length > 1, n0 = c.ns[0], noun = n0.isArea ? 'area' : n0.milestone ? 'milestone' : 'task';
+    h = `<button class="lb-colour" data-lb="colour" aria-haspopup="menu" aria-expanded="false"${tipAttr(`Colour of ${many ? 'the selected items' : 'this ' + noun}`, 'Pick from the palette, or any colour')}><span class="lb-sw" style="background:${rowBaseColor(info, n0, paletteOf(S).colors)}"></span>${many ? `These ${c.ns.length}` : 'This ' + noun}</button>`;
+  } else {
+    const cols = paletteOf(S).colors.slice(0, 6);
+    h = `<select class="lb-sel" data-lbk="font" aria-label="Font"${tipAttr('Font', 'For all text on the chart and in exports')}>${FONTS.map(f => `<option${S.font === f ? ' selected' : ''}>${esc(f)}</option>`).join('')}</select>`
+      + sep + `<button class="lb-pal" data-lb="more" data-sec="colour"${tipAttr('Palette and colours', 'Opens Colour in the Design panel')}><span class="lb-dots">${cols.map(x => `<i style="background:${x}"></i>`).join('')}</span>Palette</button>`;
+  }
+  return h + sep + size + corners + (shows ? sep + scope('Show') + shows : '') + more(VIEW_SECTION[v]);
+}
 let lookSig = '';
 function syncLookbar() {
   if (!lookbar) return;
@@ -4200,6 +4229,7 @@ if (lookbar) {
     const S = state.settings, a = b.dataset.lb;
     if (a === 'set') { const k = b.dataset.k, c = designCtl[k]; setSetting(k, c && c.num ? +b.dataset.v : c && c.bool ? b.dataset.v === 'true' : b.dataset.v); }
     else if (a === 'toggle') setSetting(b.dataset.k, !S[b.dataset.k]);
+    else if (a === 'vtoggle') setSetting(b.dataset.k, S[b.dataset.k] === false); // these are on unless switched off
     else if (a === 'ts') {
       if (b.dataset.v === 'auto') { if (S.textAuto === false) setSetting('textAuto', true); }
       else { const from = S.textAuto !== false && scene ? Math.round(scene.fs * 0.75 * 2) / 2 : S.textPt; S.textAuto = false; setSetting('textPt', clamp(from + +b.dataset.v, 5, 48)); }
@@ -4227,7 +4257,7 @@ const VIEW_HINTS = {
   gantt: '',
   roadmap: 'Drag a card to another column to move its dates there · click a selected name to rename it',
   status: 'Click a dot to change health · click Next 2 weeks or Risks to type them',
-  team: 'Drag a bar to someone else’s row to hand it over, or its ends to change its dates · click a selected bar to rename it',
+  team: 'Click a person to select their tasks · drag a bar to someone else’s row to hand it over, or its ends to change its dates · click a selected bar to rename it',
 };
 let vdrag = null;
 function syncViewbar() {
@@ -4287,6 +4317,11 @@ function roadmapAdd(kind, id) {
   sel = row.id; multi = new Set();
   commit(); refresh();
   viewEditName(row.id);
+}
+/** where a cell is on screen now (selecting redraws the chart, which can move it), else where it was when pressed */
+function cellRect(role, id, was) {
+  const el = hitEl(role, id), r = el && el.getBoundingClientRect();
+  return r && r.width && r.height ? r : was;
 }
 /** Status: click the dot to step through the plan's statuses, best to worst, then none */
 function cycleHealth(id) {
@@ -4356,6 +4391,20 @@ function reassign(id, from, to) {
   const was = scene.team.lanes.find(l => l.key === from);
   toast(`“${r.name || 'Untitled'}” moved from ${was && was.name ? was.name : 'unassigned'} to ${lane && lane.name ? lane.name : 'unassigned'}`);
 }
+/** Team: pick a person, which selects every task they're on (so the selection bar can change them all, e.g. who is on them).
+ *  With Shift or Ctrl/⌘ their tasks are added to what is already selected, or taken off if all of them already are. */
+function pickPerson(key, add) {
+  const lane = scene.team && scene.team.lanes.find(l => l.key === key);
+  if (!lane) return;
+  const ids = derive(state.rows).filter(n => !n.hasKids && !n.milestone && (key ? splitNames(n.row.assignee).some(x => x.toLowerCase() === key) : !splitNames(n.row.assignee).length)).map(n => n.row.id);
+  if (!ids.length) return;
+  let set = new Set(ids);
+  if (add) { const cur = new Set(selIds()); set = ids.every(id => cur.has(id)) ? new Set([...cur].filter(id => !ids.includes(id))) : new Set([...cur, ...ids]); }
+  const list = [...set];
+  sel = list.length ? (list.includes(sel) ? sel : list[0]) : null;
+  multi = list.length > 1 ? set : new Set();
+  closePop(); renderChart(); renderOutline(); syncAddNote();
+}
 const laneAt = y => (scene.team ? scene.team.lanes.find(l => y >= l.y && y < l.y + l.h) : null);
 /** ← → in the views: a roadmap card moves to the next column; elsewhere nothing (dates are changed in the Gantt) */
 function viewArrow(d) {
@@ -4377,8 +4426,9 @@ svg.addEventListener('pointerdown', e => {
   if (!t || role === 'rm-col') { if (sel && !selecting) select(null); return; }
   if (role === 'rm-add' || role === 'rm-addtask') { e.preventDefault(); vdrag = { role, id, x: e.clientX, y: e.clientY, p0: chartPt(e), moved: false, rect: t.getBoundingClientRect() }; return; }
   if (e.pointerType !== 'touch') e.preventDefault(); // a finger may still scroll the page
+  const rect = t.getBoundingClientRect(); // before the blur below: closing a field redraws the chart, and a removed element measures 0 × 0 at the top left
   if (document.activeElement && document.activeElement !== document.body) { commit(); document.activeElement.blur(); }
-  vdrag = { role, id, x: e.clientX, y: e.clientY, p0: chartPt(e), moved: false, rect: t.getBoundingClientRect(), wasSel: !!id && sel === id && !multi.size, pid: e.pointerId, touch: e.pointerType === 'touch', mod: e.shiftKey ? 'range' : (e.ctrlKey || e.metaKey || selecting) ? 'toggle' : null };
+  vdrag = { role, id, x: e.clientX, y: e.clientY, p0: chartPt(e), moved: false, rect, wasSel: !!id && sel === id && !multi.size, pid: e.pointerId, touch: e.pointerType === 'touch', mod: e.shiftKey ? 'range' : (e.ctrlKey || e.metaKey || selecting) ? 'toggle' : null };
   if (role === 'rm-card' || role === 'rm-name' || role === 'tm-bar' || role === 'tm-l' || role === 'tm-r') vdrag.geo = scene.rm || scene.team;
   if (role === 'rm-task') { // a task line drags its card
     const p0 = vdrag.p0, o = scene.outlines.find(x => x.kind === 'area' && p0.x >= x.x && p0.x <= x.x + x.w && p0.y >= x.y && p0.y <= x.y + x.h);
@@ -4444,11 +4494,12 @@ svg.addEventListener('pointerup', e => {
   const { role, id } = d;
   if (role === 'title') { editTitle(d.rect); return; }
   if (!id) return;
+  if (role === 'tm-person') { pickPerson(id.slice(3), !!d.mod); return; }
   if (d.mod) { multiSelect(id, d.mod); return; }
   if (role === 'st-health') { cycleHealth(id); return; }
-  if (role === 'st-next') { select(id, { quiet: true }); editViewText(id, 'nextSteps', d.rect); return; }
-  if (role === 'st-risks') { select(id, { quiet: true }); editViewText(id, 'risks', d.rect); return; }
-  if (role === 'st-progress') { select(id, { quiet: true }); editViewProgress(id, d.rect); return; }
+  if (role === 'st-next') { select(id, { quiet: true }); editViewText(id, 'nextSteps', cellRect(role, id, d.rect)); return; }
+  if (role === 'st-risks') { select(id, { quiet: true }); editViewText(id, 'risks', cellRect(role, id, d.rect)); return; }
+  if (role === 'st-progress') { select(id, { quiet: true }); editViewProgress(id, cellRect(role, id, d.rect)); return; }
   if (role === 'rm-addtask') { roadmapAdd('task', id); return; }
   if (role === 'rm-add') { roadmapAdd('card', id); return; }
   if ((role === 'rm-name' || role === 'st-name' || role === 'rm-task' || role === 'tm-bar' || role === 'tm-l' || role === 'tm-r') && d.wasSel) { viewEditName(id); return; }
