@@ -70,6 +70,7 @@ function sanitize(st) {
   if (!STATUS[st.settings.projectStatus]) st.settings.projectStatus = '';
   if (!VIEWS.includes(st.settings.view)) st.settings.view = 'gantt';
   if (st.settings.rmColumns !== 'custom') st.settings.rmColumns = 'quarters';
+  st.settings.stHideCols = (Array.isArray(st.settings.stHideCols) ? st.settings.stHideCols : []).filter((k, i, all) => ST_COLS.some(c => c[0] === k) && all.indexOf(k) === i); // Status columns left out
   ['rm', 'st', 'tm'].forEach(v => { // each view's own text size ('chart' = same as the Gantt) and whether it shrinks to fit the canvas
     const t = st.settings[v + 'Text'];
     st.settings[v + 'Text'] = t != null && t !== 'chart' && Number.isFinite(+t) && +t > 0 ? String(Math.round(clamp(+t, 6, 32))) : 'chart';
@@ -110,7 +111,7 @@ function sanitize(st) {
     if (row.key === true) row.key = true; else delete row.key; // a key milestone
     if (row.blocked === true) row.blocked = true; else delete row.blocked; // flagged as blocked, with an optional reason for the legend
     if (typeof row.blockedNote === 'string' && row.blockedNote.trim()) row.blockedNote = row.blockedNote.slice(0, 140); else delete row.blockedNote;
-    if (row.stHide === true) row.stHide = true; else delete row.stHide; // Status: this area's row is left out of the status update
+    delete row.stHide; // a short-lived version (v147) could leave an area's row out of the Status view
     delete row.bucket; // an early roadmap kept a column by hand; the roadmap now goes by dates alone
     ['nextSteps', 'risks'].forEach(k => { if (typeof row[k] === 'string' && row[k].trim()) row[k] = row[k].slice(0, 300); else delete row[k]; }); // Status: typed lines
     row.deps = Array.isArray(row.deps) ? row.deps.map(String) : [];
@@ -1391,8 +1392,8 @@ const DESIGN = [
     { type: 'head', label: 'Size' },
     { k: 'stText', type: 'select', label: 'Text size', kw: 'status update font size points text smaller larger', opts: VIEW_TEXT_OPTS },
     { k: 'stFit', type: 'toggle', label: 'Fit to canvas', kw: 'status update fit canvas page slide shrink scale overflow too tall', why: 'Keeps the status update on the canvas (Canvas → Canvas size), shrinking its text and spacing when it would run past the bottom.' },
-    { type: 'head', label: 'Rows' },
-    { k: '_stRows', type: 'strows', label: 'Rows shown', col: true, kw: 'status rows areas hide show filter choose which lines' },
+    { type: 'head', label: 'Columns' },
+    { k: 'stCols', type: 'stcols', label: 'Columns shown', col: true, kw: 'status columns hide show choose health progress schedule next steps risks issues fields' },
     { type: 'head', label: 'Table' },
     { k: 'stAuto', type: 'toggle', label: 'Fill “Next 2 weeks” from the plan', kw: 'status next steps automatic upcoming' },
     { k: 'stOwners', type: 'toggle', label: 'Owners under each area', kw: 'status assignees people' },
@@ -1564,7 +1565,7 @@ function buildDesign() {
       else if (c.type === 'info') html += `<p class="ctl-note" id="${c.id}" data-w="${c.k}"></p>`;
       else if (c.type === 'markercolor') html += `<div class="${cls}" data-w="${c.k}">${lbl}<div class="swatches mk-sw"></div></div>`;
       else if (c.type === 'note') html += `<p class="ctl-note" data-w="${c.k}">${c.label}</p>`;
-      else if (c.type === 'strows') html += `<div class="${cls}" data-w="${c.k}"><div class="strow-list" id="strow-list"></div><div class="strow-acts"><button class="link-btn" data-act="strow-all">Show all</button><button class="link-btn" data-act="strow-risk" title="Only the areas at risk or off track, or behind schedule">Only those needing attention</button></div></div>`;
+      else if (c.type === 'stcols') html += `<div class="${cls}" data-w="${c.k}"><div class="strow-list" id="stcol-list"></div><p class="ctl-note">The Area column always shows; the others share the table’s width.</p></div>`;
       else if (c.type === 'rmranges') html += `<div class="${cls}" data-w="${c.k}"><div class="rng-list" id="rng-list"></div><button class="btn ghost wide" data-act="rng-add">+ Add a range</button></div>`;
       else if (c.type === 'daysoff') html += `<div class="${cls}" data-w="${c.k}">${lbl}<div class="off-list" id="off-list"></div><div class="off-add"><input class="inp" type="date" min="1990-01-01" max="2100-12-31" id="off-from" aria-label="From"><input class="inp" type="date" min="1990-01-01" max="2100-12-31" id="off-to" aria-label="To (optional)" title="To (optional, for a range)"><input class="inp off-name" id="off-name" placeholder="Label (optional)" maxlength="40" autocomplete="off"><button class="btn ghost" data-act="off-add">Add</button></div></div>`;
       else if (c.type === 'button') html += `<div class="${cls}" data-w="${c.k}"><button class="btn ghost wide" data-act="${c.act}">${c.label}</button></div>`;
@@ -1611,21 +1612,18 @@ function quartersAsRanges() {
   const cards = derive(state.rows).filter(n => n.level === 0 && !n.milestone);
   return roadmapColumns(Object.assign({}, state.settings, { rmColumns: 'quarters' }), cards).map(c => ({ name: c.name, from: c.a, to: c.b }));
 }
-/** Status → Rows: a tick for each area (an area's row can be left out of the status update) */
-function syncStatusRows() {
-  const list = $('#strow-list', designEl);
+/** Status → Columns: a tick for each column after Area */
+function syncStatusCols() {
+  const list = $('#stcol-list', designEl);
   if (!list) return;
-  const areas = derive(state.rows).filter(n => n.level === 0 && !n.milestone);
-  const h = areas.map(n => `<label class="strow"><input type="checkbox" data-strow="${esc(n.row.id)}"${n.row.stHide ? '' : ' checked'}><span class="strow-sw" style="background:${rowBaseColor(derive(state.rows), n, paletteOf(state.settings).colors)}"></span><span class="strow-n">${esc(n.row.name || 'Untitled')}</span></label>`).join('') || '<p class="ctl-note">No areas yet: each area of the plan gets a row.</p>';
+  const off = new Set(state.settings.stHideCols || []);
+  const h = ST_COLS.map(([k, l]) => `<label class="strow"><input type="checkbox" data-stcol="${k}"${off.has(k) ? '' : ' checked'}><span class="strow-n">${l}</span></label>`).join('');
   if (list.dataset.sig !== h) { list.dataset.sig = h; list.innerHTML = h; }
 }
-function statusRowsAction(btn) {
-  const info = derive(state.rows), areas = info.filter(n => n.level === 0 && !n.milestone);
-  const attention = n => (n.stat && STATUS_ORDER.indexOf(n.stat) > 1) || ['red', 'amber'].includes(scheduleOf(n, viewRefDay(state.settings)).tone); // a status worse than the best, or late
-  commit();
-  areas.forEach(n => { const show = btn.dataset.act === 'strow-all' || attention(n); if (show) delete n.row.stHide; else n.row.stHide = true; });
-  commit(); refresh();
-  if (btn.dataset.act === 'strow-risk') toast(`${areas.filter(n => !n.row.stHide).length} of ${areas.length} areas need attention — Undo reverts`);
+/** show or hide one Status column */
+function toggleStatusCol(k, show) {
+  const off = (state.settings.stHideCols || []).filter(x => x !== k);
+  setSetting('stHideCols', show ? off : off.concat(k));
 }
 function rangeAction(btn) {
   const rs = (state.settings.rmRanges || []).map(r => Object.assign({}, r));
@@ -1786,7 +1784,7 @@ function syncDesign() {
       ci.textContent = scene.fixedPx && !scene.fits ? `⚠ Doesn't fit: the ${vn.toLowerCase()} needs ${f(scene.needH / PX_PER_IN)} in of ${f(cv.h)} in. ${how}` : `${f(cv.w)} × ${f(cv.h)} in${scene.fixedPx ? (fitOn && scene.fsK < 0.999 ? ` — ${vn} shrunk to ${Math.round(scene.fsK * 100)}% to fit` : '') : ' wide — height follows the plan'}`;
       ci.classList.toggle('warn', !!(scene.fixedPx && !scene.fits));
     }
-    syncDaysOff(); syncRanges(); syncStatusRows();
+    syncDaysOff(); syncRanges(); syncStatusCols();
     const de = $('#date-ex');
     if (de) de.textContent = `Example: ${fmtDate(toDay(2026, 11, 9), { f: S.dateFormat || 'text', o: S.dateOrder || 'dmy' })} — also used for milestone dates, the legend and the panels.`;
     const oi = $('#out-info');
@@ -1856,8 +1854,6 @@ function setSetting(k, v, soon) {
   if (soon) commitSoon(); else commit();
 }
 designEl.addEventListener('click', e => {
-  const srAct = e.target.closest('[data-act^="strow-"]');
-  if (srAct) { statusRowsAction(srAct); return; }
   const rngAct = e.target.closest('[data-act^="rng-"]');
   if (rngAct) { rangeAction(rngAct); return; }
   const offAct = e.target.closest('[data-act^="off-"]');
@@ -1885,7 +1881,7 @@ designEl.addEventListener('click', e => {
 designEl.addEventListener('input', e => {
   const t = e.target, k = t.dataset.k;
   if (markerColorEvent(e, 'input')) return;
-  if (t.dataset.strow) { const r = state.rows[rowIndex(t.dataset.strow)]; if (r) { commit(); if (t.checked) delete r.stHide; else r.stHide = true; commit(); refresh(); } return; }
+  if (t.dataset.stcol) { toggleStatusCol(t.dataset.stcol, t.checked); return; }
   if (t.dataset.rng) { rangeInput(t); return; }
   if (t.dataset.pehex != null) { const hex = parseColor(t.value); if (hex) peEdit(hex); return; }
   if (t.dataset.pecolor != null) { peEdit(t.value); return; }
@@ -4307,9 +4303,9 @@ function viewLookHtml(c, { ib, sep, scope, more }) {
     h = `<select class="lb-sel" data-lbk="font" aria-label="Font"${tipAttr('Font', 'For all text on the chart and in exports')}>${FONTS.map(f => `<option${S.font === f ? ' selected' : ''}>${esc(f)}</option>`).join('')}</select>`
       + sep + `<button class="lb-pal" data-lb="more" data-sec="colour"${tipAttr('Palette and colours', 'Opens Colour in the Design panel')}><span class="lb-dots">${cols.map(x => `<i style="background:${x}"></i>`).join('')}</span>Palette</button>`;
   }
-  let rowsBtn = '';
-  if (v === 'status') { const areas = derive(state.rows).filter(n => n.level === 0 && !n.milestone), shown = areas.filter(n => !n.row.stHide).length; rowsBtn = sep + `<button class="lb-tg${shown < areas.length ? ' on' : ''}" data-lb="more" data-sec="statusview"${tipAttr('Rows shown', 'Choose which areas get a row (Design → Status update → Rows)')}>Rows ${shown < areas.length ? `${shown} of ${areas.length}` : '· all'}</button>`; }
-  return h + sep + size + corners + rowsBtn + (shows ? sep + scope('Show') + shows : '') + more(VIEW_SECTION[v]);
+  let cols = ''; // Status: a switch per column, after Area
+  if (v === 'status') { const off = new Set(S.stHideCols || []); cols = sep + scope('Columns') + ST_COLS.map(([k, l, short]) => { const on = !off.has(k); return `<button class="lb-tg${on ? ' on' : ''}" data-lb="stcol" data-k="${k}" aria-pressed="${on}"${tipAttr(`${l} column`, on ? 'Click to hide it' : 'Click to show it')}>${short}</button>`; }).join(''); }
+  return h + sep + size + corners + cols + (shows ? sep + scope('Show') + shows : '') + more(VIEW_SECTION[v]);
 }
 let lookSig = '';
 function syncLookbar() {
@@ -4334,6 +4330,7 @@ if (lookbar) {
     if (a === 'set') { const k = b.dataset.k, c = designCtl[k]; setSetting(k, c && c.num ? +b.dataset.v : c && c.bool ? b.dataset.v === 'true' : b.dataset.v); }
     else if (a === 'toggle') setSetting(b.dataset.k, !S[b.dataset.k]);
     else if (a === 'vtoggle') setSetting(b.dataset.k, b.dataset.off ? !S[b.dataset.k] : S[b.dataset.k] === false); // most are on unless switched off; data-off ones are off unless switched on
+    else if (a === 'stcol') toggleStatusCol(b.dataset.k, (S.stHideCols || []).includes(b.dataset.k));
     else if (a === 'vts') { const v = viewOf(S), k = VIEW_KEY[v] + 'Text'; if (b.dataset.v === 'chart') setSetting(k, 'chart'); else { const cur = viewFits(S, v) && scene ? scene.fs * 0.75 : viewTextPt(S, v) || viewBaseFs(S, v) * 0.75; setSetting(k, String(clamp(Math.round(cur) + +b.dataset.v, 6, 32))); } } // from the size on screen: with Fit on that is the shrunk size, and Fit goes off
     else if (a === 'ts') {
       if (b.dataset.v === 'auto') { if (S.textAuto === false) setSetting('textAuto', true); }

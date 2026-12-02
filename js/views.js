@@ -78,6 +78,7 @@ function wrapText(text, maxW, size, weight, font, maxLines) {
 
 /** each view's own text size and fit: settings.rmText / stText / tmText ('chart' follows the Gantt's text size, or a size in pt),
  *  and rmFit / stFit / tmFit (keep the view on the canvas, shrinking its text and spacing until it fits) */
+const ST_COLS = [['health', 'Health', 'Health'], ['progress', 'Progress', 'Progress'], ['schedule', 'Schedule', 'Schedule'], ['next', 'Next 2 weeks', 'Next 2 wks'], ['risks', 'Risks & issues', 'Risks']]; // Status columns that can be hidden
 const VIEW_KEY = { roadmap: 'rm', status: 'st', team: 'tm' };
 const viewTextPt = (S, v) => { const t = S[(VIEW_KEY[v] || 'rm') + 'Text']; return t != null && t !== 'chart' && +t > 0 ? clamp(+t, 5, 48) : null; };
 const viewFits = (S, v) => !!S[(VIEW_KEY[v] || 'rm') + 'Fit'];
@@ -329,13 +330,15 @@ function statusScene(state, opts) {
   const S0 = state.settings;
   const f = viewFrame(state, opts, `Status update · ${fmtDate(viewRefDay(S0), { f: 'textY', o: S0.dateOrder || 'dmy' })}`);
   const { S, info, items, W, pad, fs, M, font, text, muted, faint, surface, live } = f;
-  const all = info.filter(n => n.level === 0 && !n.milestone), rows = all.filter(n => !n.row.stHide); // an area can be left out (Design → Status update → Rows)
-  if (!rows.length) return f.finish(f.empty(all.length ? 'Every area is hidden: choose rows in Design → Status update → Rows' : 'Add areas to the plan to see their status', f.y));
+  const rows = info.filter(n => n.level === 0 && !n.milestone);
+  if (!rows.length) return f.finish(f.empty('Add areas to the plan to see their status', f.y));
   const tableW = W - 2 * pad;
-  const COLS = [['name', 'Area', 0.2], ['health', 'Health', 0.115], ['progress', 'Progress', 0.135], ['schedule', 'Schedule', 0.14], ['next', 'Next 2 weeks', 0.205], ['risks', 'Risks & issues', 0.205]];
+  const off = new Set(Array.isArray(S.stHideCols) ? S.stHideCols : []); // columns left out (Design → Status update → Columns); Area always shows
+  const COLS = [['name', 'Area', 0.2], ['health', 'Health', 0.115], ['progress', 'Progress', 0.135], ['schedule', 'Schedule', 0.14], ['next', 'Next 2 weeks', 0.205], ['risks', 'Risks & issues', 0.205]].filter(c => !off.has(c[0]));
+  const share = COLS.reduce((t, c) => t + c[2], 0);
   let cx = pad;
   const C = {};
-  COLS.forEach(([k, label, w]) => { C[k] = { x: cx, w: tableW * w, label }; cx += tableW * w; });
+  COLS.forEach(([k, label, w]) => { const cw = COLS.length === 1 ? tableW : tableW * w / share; C[k] = { x: cx, w: cw, label }; cx += cw; });
   const cellPad = Math.max(4, Math.round(fs * 0.75)), lineS = Math.round(fs * 0.9 * 2) / 2, lineLH = Math.round(lineS * 1.45), nameS = Math.round(fs * 1.02 * 2) / 2, nameLH = Math.round(nameS * 1.3);
   let y = f.y;
   // the overall line: counts by status, and where the finish stands
@@ -392,33 +395,37 @@ function statusScene(state, opts) {
     if (S.stOwners !== false) { const own = ownersOf(info, n); if (own.length) { items.push({ t: 'text', x: C.name.x + cellPad + 6, y: top + h + lineLH / 2, text: fitText(ownerLine(own), C.name.w - cellPad - 18, lineS, 500, font), size: lineS, weight: 500, fill: muted, anchor: 'start' }); h += lineLH; } }
     // health
     const dr = Math.round(fs * 0.45), hy = top + nameLH / 2;
+    if (C.health) {
     f.dot(C.health.x + cellPad + dr, hy, dr, n.stat);
     const hw = C.health.w - cellPad * 2 - 2 * dr - 8;
     if (n.stat) {
       items.push({ t: 'text', x: C.health.x + cellPad + 2 * dr + 8, y: hy, text: fitText(STATUS[n.stat][0], hw, lineS, 600, font), size: lineS, weight: 600, fill: text, anchor: 'start' });
       if (n.statRolled) { items.push({ t: 'text', x: C.health.x + cellPad + 2 * dr + 8, y: hy + lineLH, text: fitText('from its tasks', hw, lineS - 1.5, 500, font), size: lineS - 1.5, weight: 500, fill: faint, anchor: 'start' }); h = Math.max(h, nameLH / 2 + lineLH * 1.5); }
     } else items.push({ t: 'text', x: C.health.x + cellPad + 2 * dr + 8, y: hy, text: live ? 'Set…' : 'Not set', size: lineS, weight: 500, fill: faint, anchor: 'start' });
+    }
     // progress
-    if (n.progress != null) {
+    if (!C.progress) { /* column hidden */ } else if (n.progress != null) {
       const p = Math.round(n.progress), pt = p + '%', tw = M('100%', lineS, 600), bw = C.progress.w - 2 * cellPad - tw - 8, by = hy - 3.5;
       items.push({ t: 'rect', x: C.progress.x + cellPad, y: by, w: bw, h: 7, r: 3.5, fill: mix(text, surface, 0.9) });
       if (p > 0) items.push({ t: 'rect', x: C.progress.x + cellPad, y: by, w: Math.max(7, bw * p / 100), h: 7, r: 3.5, fill: col });
       items.push({ t: 'text', x: C.progress.x + C.progress.w - cellPad, y: hy, text: pt, size: lineS, weight: 600, fill: text, anchor: 'end' });
     } else items.push({ t: 'text', x: C.progress.x + cellPad, y: hy, text: '—', size: lineS, weight: 500, fill: faint, anchor: 'start' });
     // schedule
-    const sc = scheduleOf(n, f.ref), sw = C.schedule.w - 2 * cellPad;
-    items.push({ t: 'text', x: C.schedule.x + cellPad, y: hy, text: fitText(sc.main, sw, lineS, 600, font), size: lineS, weight: 600, fill: sc.tone ? mix(TONE[sc.tone], text, f.lightText ? 0 : 0.1) : muted, anchor: 'start' });
-    items.push({ t: 'text', x: C.schedule.x + cellPad, y: hy + lineLH, text: fitText(sc.sub, sw, lineS - 1.5, 500, font), size: lineS - 1.5, weight: 500, fill: muted, anchor: 'start' });
-    h = Math.max(h, nameLH / 2 + lineLH * 1.5);
+    if (C.schedule) {
+      const sc = scheduleOf(n, f.ref), sw = C.schedule.w - 2 * cellPad;
+      items.push({ t: 'text', x: C.schedule.x + cellPad, y: hy, text: fitText(sc.main, sw, lineS, 600, font), size: lineS, weight: 600, fill: sc.tone ? mix(TONE[sc.tone], text, f.lightText ? 0 : 0.1) : muted, anchor: 'start' });
+      items.push({ t: 'text', x: C.schedule.x + cellPad, y: hy + lineLH, text: fitText(sc.sub, sw, lineS - 1.5, 500, font), size: lineS - 1.5, weight: 500, fill: muted, anchor: 'start' });
+      h = Math.max(h, nameLH / 2 + lineLH * 1.5);
+    }
     // next two weeks: what was typed, else (unless switched off) what the plan says
     const typed = pointsOf(n.row.nextSteps), auto = !typed.length && S.stAuto !== false ? autoNextSteps(info, n, f.ref) : [];
     const ny = hy - lineLH / 2;
-    if (typed.length) h = Math.max(h, bullets(typed, C.next.x + cellPad, C.next.w - 2 * cellPad, ny, 5, text) - (ny - top));
+    if (!C.next) { /* column hidden */ } else if (typed.length) h = Math.max(h, bullets(typed, C.next.x + cellPad, C.next.w - 2 * cellPad, ny, 5, text) - (ny - top));
     else if (auto.length) h = Math.max(h, bullets(auto, C.next.x + cellPad, C.next.w - 2 * cellPad, ny, 4, muted) - (ny - top));
     else items.push({ t: 'text', x: C.next.x + cellPad, y: hy, text: live ? 'Add next steps…' : '—', size: lineS, weight: 500, fill: faint, anchor: 'start' });
     // risks
     const risks = pointsOf(n.row.risks);
-    if (risks.length) h = Math.max(h, bullets(risks, C.risks.x + cellPad, C.risks.w - 2 * cellPad, ny, 5, text) - (ny - top));
+    if (!C.risks) { /* column hidden */ } else if (risks.length) h = Math.max(h, bullets(risks, C.risks.x + cellPad, C.risks.w - 2 * cellPad, ny, 5, text) - (ny - top));
     else items.push({ t: 'text', x: C.risks.x + cellPad, y: hy, text: live ? 'Add risks…' : 'None noted', size: lineS, weight: 500, fill: faint, anchor: 'start' });
     const rowH = Math.ceil(h + 2 * cellPad);
     // the area's colour down the left edge, a stripe on every other row, hit areas for each editable cell
@@ -426,14 +433,13 @@ function statusScene(state, opts) {
     if (ri % 2 === 1) items.splice(out0, 0, { t: 'rect', x: pad, y, w: tableW, h: rowH, r: 0, fill: f.tint });
     if (f.sel.has(id)) f.ring(pad, y, tableW, rowH, 4);
     f.outlines.push({ id, kind: 'area', x: pad - 3, y: y - 3, w: tableW + 6, h: rowH + 6, r: 6 });
-    [['name', 'st-name'], ['health', 'st-health'], ['progress', 'st-progress'], ['schedule', 'st-schedule'], ['next', 'st-next'], ['risks', 'st-risks']].forEach(([k, role]) => items.push({ t: 'rect', x: C[k].x, y, w: C[k].w, h: rowH, hit: true, role, id }));
+    [['name', 'st-name'], ['health', 'st-health'], ['progress', 'st-progress'], ['schedule', 'st-schedule'], ['next', 'st-next'], ['risks', 'st-risks']].filter(([k]) => C[k]).forEach(([k, role]) => items.push({ t: 'rect', x: C[k].x, y, w: C[k].w, h: rowH, hit: true, role, id }));
     geo.push({ id, y, h: rowH });
     y += rowH;
     items.push({ t: 'line', x1: pad, y1: y, x2: W - pad, y2: y, stroke: f.grid, sw: 1 });
   });
   const notes = [];
-  if (live && S.stAuto !== false && rows.some(n => !pointsOf(n.row.nextSteps).length)) notes.push('Grey next steps are read from the plan’s dates; click one to write your own.'); // where the grey next steps come from
-  if (live && rows.length < all.length) notes.push(`${all.length - rows.length} ${all.length - rows.length === 1 ? 'area is' : 'areas are'} hidden (Design → Status update → Rows).`);
+  if (live && C.next && S.stAuto !== false && rows.some(n => !pointsOf(n.row.nextSteps).length)) notes.push('Grey next steps are read from the plan’s dates; click one to write your own.'); // where the grey next steps come from
   if (notes.length) { // screen only
     y += 10;
     items.push({ t: 'text', x: pad, y: y + lineLH / 2, text: notes.join(' '), size: lineS - 1.5, weight: 500, fill: faint, anchor: 'start', ui: true });

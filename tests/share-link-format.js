@@ -29,7 +29,7 @@ const { chromium } = require('playwright');
     const R = st.rows;
     Object.assign(R[2], { name: 'Stakeholder_interviews (round 2)', status: 'bad', key: true, note: "Priya's notes: 50% done, see #12", noteOff: true, changeNote: 'Moved: client asked', baseline: { s: R[2].start - 3, e: R[2].end - 3 }, color: 2, progress: null, blocked: true, blockedNote: 'Waiting for "legal"' });
     Object.assign(R[3], { color: '#ff8800', newLine: true, assignee: 'José Ñúñez 🚀', blockedNote: 'kept, not blocked' });
-    Object.assign(R[0], { nextSteps: 'Hire a designer; agree scope', risks: "Budget: 50% & #2 isn't signed", stHide: true });
+    Object.assign(R[0], { nextSteps: 'Hire a designer; agree scope', risks: "Budget: 50% & #2 isn't signed" });
     const ms = R.find(x => x.type === 'milestone' && x.level > 0); ms.msAlign = 'end'; ms.key = true;
     R[R.length - 1].deps = [R[2].id, R[3].id];
     R.push(newRow({ level: 0, name: 'Top task with subtasks', keepTask: true, start: R[3].start, end: R[3].end + 3 }), newRow({ level: 1, name: 'Sub one', start: R[3].start, end: R[3].start + 2 }));
