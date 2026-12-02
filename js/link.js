@@ -60,6 +60,7 @@ function linkPlanObject(st) {
     if (r.newLine) o.newLine = true;
     if (r.nextSteps) o.nextSteps = r.nextSteps;
     if (r.risks) o.risks = r.risks;
+    if (r.stHide) o.hideInStatus = true;
     const after = (r.deps || []).map(d => num.get(d)).filter(Boolean);
     if (after.length) o.after = after;
     while (stack.length > r.level) stack.pop();
@@ -215,6 +216,7 @@ function linkPlanToState(o, style) {
     // (links from v136–v138 may carry "bucket", a roadmap column set by hand; the roadmap now goes by dates, so it is ignored)
     if (text(it.nextSteps, 300)) row.nextSteps = it.nextSteps.slice(0, 300);
     if (text(it.risks, 300)) row.risks = it.risks.slice(0, 300);
+    if (it.hideInStatus === true) row.stHide = true;
     const after = it.after == null ? [] : Array.isArray(it.after) ? it.after : [it.after];
     rows.push(row); pending.push([row, it.id == null ? null : String(it.id), after.map(a => String(a).trim()).filter(Boolean)]);
     walk(kids, level + 1);

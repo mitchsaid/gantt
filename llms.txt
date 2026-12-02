@@ -67,6 +67,7 @@ Each item can have:
     note        One short line of commentary, up to 120 characters, shown in the legend.
     nextSteps   What happens in the next two weeks, for the status view. Short text; separate points with ";".
     risks       Risks and issues, for the status view. Short text; separate points with ";".
+    hideInStatus  true on an area leaves its row out of the status view (the rest of the plan still shows it).
 
 Slideline also writes these look-and-history fields. Keep them as they are when editing: color, baseline, changeNote, noteOff, msAlign, keepTask, newLine, blockedNote.
 

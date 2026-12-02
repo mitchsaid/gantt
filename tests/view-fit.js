@@ -31,6 +31,30 @@ if (process.env.SHOTS) { const fs = require('fs'), log0 = console.log; fs.writeF
   await p.waitForTimeout(150);
   const ln = await p.evaluate(() => { const r = document.querySelector('#chart .over-line').getBoundingClientRect(); return { y: r.top }; });
   await p.screenshot({ path: OUT + '/status-overflow.png', clip: { x: 320, y: Math.max(0, ln.y - 260), width: 840, height: 400 } });
+  // the tag on the line: just “Canvas ends here”, with the two quick fixes beside it
+  const tag = await p.evaluate(() => { const t = document.querySelector('.over-tag'); const r = t.getBoundingClientRect(), l = document.querySelector('#chart .over-line').getBoundingClientRect(); return { shown: !t.hidden, text: t.innerText.replace(/\s+/g, ' '), onLine: Math.abs((r.top + r.height / 2) - l.top) < 4 }; });
+  console.log('tag:', JSON.stringify(tag));
+  if (!tag.shown || !tag.onLine || !tag.text.startsWith('Canvas ends here')) fail('tag');
+  await p.click('.over-tag [data-over="fit"]'); await p.waitForTimeout(300);
+  st = await look();
+  console.log('after the tag’s Fit to canvas:', JSON.stringify({ fits: st.fits, fsK: st.fsK, stFit: await p.evaluate(() => state.settings.stFit), tag: await p.evaluate(() => !document.querySelector('.over-tag').hidden) }));
+  if (!st.fits) fail('tag fit');
+  // text size changed by hand while fitted: Fit goes off, and the new size shows (one step up from the shrunk size)
+  const shrunk = st.fs;
+  await p.click('#lookbar [data-lb="vts"][data-v="1"]'); await p.waitForTimeout(250);
+  const hand = await p.evaluate(() => ({ stFit: state.settings.stFit, stText: state.settings.stText, fs: scene.fs, fits: scene.fits, toast: document.querySelector('#toast').textContent }));
+  console.log('A+ while fitted:', JSON.stringify(hand), 'was', shrunk, 'px');
+  if (hand.stFit || !(hand.fs > shrunk)) fail('hand size while fitted');
+  await p.keyboard.press('Control+z'); await p.waitForTimeout(150);
+  console.log('Undo brings Fit back:', await p.evaluate(() => state.settings.stFit + ' ' + state.settings.stText));
+  await p.evaluate(() => { setSetting('stFit', false); setSetting('stText', 'chart'); }); await p.waitForTimeout(200);
+  // Make canvas taller: the same width, tall enough
+  await p.click('.over-tag [data-over="taller"]'); await p.waitForTimeout(300);
+  const tall = await p.evaluate(() => ({ canvas: state.settings.canvas, w: state.settings.canvasW, h: state.settings.canvasH, fits: scene.fits, tag: !document.querySelector('.over-tag').hidden }));
+  console.log('after Make canvas taller:', JSON.stringify(tall));
+  if (tall.canvas !== 'custom' || !tall.fits || tall.tag) fail('taller');
+  await p.keyboard.press('Control+z'); await p.waitForTimeout(200);
+  console.log('Undo puts the slide back:', await p.evaluate(() => state.settings.canvas + ' fits ' + scene.fits));
 
   // Fit to canvas, from the look bar
   await p.click('#lookbar [data-lb="vtoggle"][data-k="stFit"]'); await p.waitForTimeout(300);

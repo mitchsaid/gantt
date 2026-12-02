@@ -103,7 +103,7 @@ svg { display: block; }
 .chip-x { border: 0; background: none; color: inherit; opacity: 0.6; width: 18px; height: 18px; border-radius: 50%; font-size: 10px; padding: 0; line-height: 1; }
 .chip-x:hover { opacity: 1; background: rgba(79, 70, 229, 0.15); }
 .chip-in { flex: 1; min-width: 70px; border: 0; outline: none; background: none; font: inherit; padding: 3px 4px; }
-.canvas-wrap { border-radius: 12px; box-shadow: 0 1px 2px rgba(20, 24, 40, 0.06), 0 10px 36px rgba(20, 24, 40, 0.1); overflow: hidden; background: #fff; }
+.canvas-wrap { position: relative; border-radius: 12px; box-shadow: 0 1px 2px rgba(20, 24, 40, 0.06), 0 10px 36px rgba(20, 24, 40, 0.1); overflow: hidden; background: #fff; }
 .canvas-wrap.transparent { background: repeating-conic-gradient(#e9ebf0 0% 25%, #fff 0% 50%) 0 0 / 18px 18px; }
 .canvas-wrap.transparent.dark { background: repeating-conic-gradient(#232733 0% 25%, #181b24 0% 50%) 0 0 / 18px 18px; }
 #chart { width: 100%; height: auto; user-select: none; -webkit-user-select: none; }
@@ -854,3 +854,19 @@ body.file-over::after {
   .top-actions .icon-btn { width: 28px; }
   .fb-btn { width: 24px; height: 24px; }
 }
+
+/* where a fixed canvas ends, when the plan runs past it: a small quiet tag on the dashed line, with two quick fixes */
+.over-tag { position: absolute; right: 10px; transform: translateY(-50%); display: inline-flex; align-items: center; gap: 2px; padding: 2px 3px 2px 9px; border: 1px solid #e3e5ea; border-radius: 999px; background: rgba(255, 255, 255, 0.94); box-shadow: 0 1px 3px rgba(20, 24, 40, 0.06); font-size: 11px; color: #8a90a0; z-index: 2; white-space: nowrap; }
+.over-tag[hidden] { display: none; }
+.over-tag .ot-l { margin-right: 4px; }
+.over-tag .ot-b { border: 0; background: none; border-radius: 999px; padding: 3px 8px; font: inherit; font-size: 11px; font-weight: 600; color: var(--accent); }
+.over-tag .ot-b:hover { background: var(--accent-soft); }
+.over-tag .ot-b[hidden] { display: none; }
+
+/* Design → Status update → Rows: a tick per area */
+.strow-list { display: grid; gap: 2px; max-height: 260px; overflow: auto; }
+.strow { display: flex; align-items: center; gap: 8px; min-height: 28px; padding: 0 4px; border-radius: 6px; font-size: 12.5px; cursor: pointer; }
+.strow:hover { background: #f4f5f8; }
+.strow-sw { flex: none; width: 4px; height: 16px; border-radius: 2px; }
+.strow-n { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.strow-acts { display: flex; gap: 14px; margin-top: 4px; }

@@ -329,8 +329,8 @@ function statusScene(state, opts) {
   const S0 = state.settings;
   const f = viewFrame(state, opts, `Status update · ${fmtDate(viewRefDay(S0), { f: 'textY', o: S0.dateOrder || 'dmy' })}`);
   const { S, info, items, W, pad, fs, M, font, text, muted, faint, surface, live } = f;
-  const rows = info.filter(n => n.level === 0 && !n.milestone);
-  if (!rows.length) return f.finish(f.empty('Add areas to the plan to see their status', f.y));
+  const all = info.filter(n => n.level === 0 && !n.milestone), rows = all.filter(n => !n.row.stHide); // an area can be left out (Design → Status update → Rows)
+  if (!rows.length) return f.finish(f.empty(all.length ? 'Every area is hidden: choose rows in Design → Status update → Rows' : 'Add areas to the plan to see their status', f.y));
   const tableW = W - 2 * pad;
   const COLS = [['name', 'Area', 0.2], ['health', 'Health', 0.115], ['progress', 'Progress', 0.135], ['schedule', 'Schedule', 0.14], ['next', 'Next 2 weeks', 0.205], ['risks', 'Risks & issues', 0.205]];
   let cx = pad;
@@ -431,9 +431,12 @@ function statusScene(state, opts) {
     y += rowH;
     items.push({ t: 'line', x1: pad, y1: y, x2: W - pad, y2: y, stroke: f.grid, sw: 1 });
   });
-  if (live && S.stAuto !== false && rows.some(n => !pointsOf(n.row.nextSteps).length)) { // a word on where the grey next steps come from (screen only)
+  const notes = [];
+  if (live && S.stAuto !== false && rows.some(n => !pointsOf(n.row.nextSteps).length)) notes.push('Grey next steps are read from the plan’s dates; click one to write your own.'); // where the grey next steps come from
+  if (live && rows.length < all.length) notes.push(`${all.length - rows.length} ${all.length - rows.length === 1 ? 'area is' : 'areas are'} hidden (Design → Status update → Rows).`);
+  if (notes.length) { // screen only
     y += 10;
-    items.push({ t: 'text', x: pad, y: y + lineLH / 2, text: 'Grey next steps are read from the plan’s dates; click one to write your own.', size: lineS - 1.5, weight: 500, fill: faint, anchor: 'start', ui: true });
+    items.push({ t: 'text', x: pad, y: y + lineLH / 2, text: notes.join(' '), size: lineS - 1.5, weight: 500, fill: faint, anchor: 'start', ui: true });
     y += lineLH;
   }
   return f.finish(y, { st: { cols: C, rows: geo } });
