@@ -70,6 +70,7 @@ function sanitize(st) {
   if (!STATUS[st.settings.projectStatus]) st.settings.projectStatus = '';
   if (!VIEWS.includes(st.settings.view)) st.settings.view = 'gantt';
   if (st.settings.rmColumns !== 'custom') st.settings.rmColumns = 'quarters';
+  { const seen = new Set(); st.settings.teamPeople = (Array.isArray(st.settings.teamPeople) ? st.settings.teamPeople : []).map(x => String(x == null ? '' : x).replace(/[,;]/g, ' ').trim().slice(0, 60)).filter(x => x && !seen.has(x.toLowerCase()) && seen.add(x.toLowerCase())).slice(0, 60); } // Team: people with nothing assigned yet
   st.settings.rmRanges = (Array.isArray(st.settings.rmRanges) ? st.settings.rmRanges : []).filter(r => r && Number.isFinite(+r.from)).slice(0, 12).map((r, i) => { const f = Math.round(+r.from); return { name: String(r.name == null ? `Range ${i + 1}` : r.name).slice(0, 40), from: f, to: Math.max(f, Number.isFinite(+r.to) ? Math.round(+r.to) : f) }; });
   if (!['left', 'center', 'right'].includes(st.settings.barAlign)) st.settings.barAlign = 'left';
   st.settings.barDates = !!st.settings.barDates;
@@ -1337,7 +1338,7 @@ const DESIGN = [
   ['team', 'Team', [
     { k: 'teamClash', type: 'toggle', label: 'Flag double-booking', kw: 'team clash overlap overallocated conflict' },
     { k: 'teamFree', type: 'toggle', label: 'Shade free weeks', kw: 'team availability capacity idle' },
-    { k: '_tmNote', type: 'note', label: 'One row per person, from each task’s assignees. Click a person’s name to select everything they’re on (Shift or Ctrl/⌘ adds another person), then use the selection bar to change who’s on it, its status and more. Drag a bar to someone else’s row to hand it over, or drag either end of it to change its dates. Click a selected bar to rename it. Weekends never count as a clash.' },
+    { k: '_tmNote', type: 'note', label: 'One row per person, from each task’s assignees. Click a person’s name for their menu: hand all their tasks to someone (or give every unassigned task to someone), give them the tasks you’ve selected, rename them, or take them off everything. + Add person under the rows adds someone with nothing yet, to drag tasks onto. Shift or Ctrl/⌘-click a name selects their tasks along with what’s selected, and dragging one of several selected bars moves them all. Drag a bar to someone else’s row to hand it over, or drag either end of it to change its dates. Click a selected bar to rename it. Weekends never count as a clash.' },
   ]],
   ['timeline', 'Timeline', [
     { type: 'head', label: 'Scale' },
@@ -3970,6 +3971,7 @@ function refreshMenu(focusSel) {
 }
 function menuHtml(kind) {
   const S = state.settings;
+  if (kind === 'tperson') return viewOf(S) === 'team' ? personMenuHtml() : '';
   if (kind === 'status' && pop && pop.kind === 'row') {
     const r = state.rows[rowIndex(pop.id)], cur = r && r.status;
     return `<button class="mi" role="menuitemradio" aria-checked="${!cur}" data-mstatus=""><span class="dotc none"></span>Not set${!cur ? '<b class="ck">✓</b>' : ''}</button>`
@@ -4037,6 +4039,7 @@ menuEl.addEventListener('click', e => {
   if (b.dataset.bwhoClear != null) { bulkAssign(() => 'clear'); const a = menuFor; closeMenu(); if (a && document.contains(a)) a.focus(); toast('Assignees removed — Undo reverts'); return; }
   if (b.dataset.bclear) { bulkClear(b.dataset.bclear); const a = menuFor; closeMenu(); if (a && document.contains(a)) a.focus(); return; }
   if (b.dataset.madd) { closeMenu(); addExtra(b.dataset.madd); return; }
+  if (b.dataset.tp) { personAct(b.dataset.tp, b.dataset.to); return; }
   if (b.dataset.mcolor != null) {
     const ids = selIds();
     commit();
@@ -4053,6 +4056,7 @@ menuEl.addEventListener('input', e => {
   renderChart(); renderOutline(); commitSoon();
 });
 menuEl.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && e.target.dataset.tpIn) { e.preventDefault(); personAct(e.target.dataset.tpIn, e.target.value); return; }
   if (e.key === 'Enter' && e.target.dataset.bwhoIn != null) {
     e.preventDefault();
     const names = splitNames(e.target.value);
@@ -4257,7 +4261,7 @@ const VIEW_HINTS = {
   gantt: '',
   roadmap: 'Drag a card to another column to move its dates there · click a selected name to rename it',
   status: 'Click a dot to pick its health · click Next 2 weeks or Risks to type them',
-  team: 'Click a person to select their tasks · drag a bar to someone else’s row to hand it over, or its ends to change its dates · click a selected bar to rename it',
+  team: 'Click a person to hand over, rename or assign their tasks · drag a bar to someone else’s row to hand it over, or its ends to change its dates · click a selected bar to rename it',
 };
 let vdrag = null;
 function syncViewbar() {
@@ -4409,6 +4413,106 @@ function pickPerson(key, add) {
   multi = list.length > 1 ? set : new Set();
   closePop(); renderChart(); renderOutline(); syncAddNote();
 }
+/** Team: several selected tasks dragged to someone's row: each loses the person it was dragged from (if they're on it) and gains the new one */
+function reassignMany(ids, from, to) {
+  const lane = scene.team && scene.team.lanes.find(l => l.key === to), rows = leafRows(ids);
+  rows.forEach(r => {
+    let names = from ? splitNames(r.assignee).filter(x => x.toLowerCase() !== from) : [];
+    if (!to) names = []; else if (lane && !names.some(x => x.toLowerCase() === to)) names.push(lane.name);
+    r.assignee = names.join(', ');
+  });
+  toast(`${rows.length} tasks given to ${lane && lane.name ? lane.name : 'nobody (unassigned)'} — Undo reverts`);
+}
+const leafRows = ids => { const info = derive(state.rows); return ids.map(id => info.find(n => n.row.id === id)).filter(n => n && !n.hasKids && !n.milestone).map(n => n.row); };
+/** the tasks a person is on ('' = the unassigned ones) */
+const personRows = key => derive(state.rows).filter(n => !n.hasKids && !n.milestone && (key ? splitNames(n.row.assignee).some(x => x.toLowerCase() === key) : !splitNames(n.row.assignee).length)).map(n => n.row);
+const teamPeople = () => (state.settings.teamPeople || []).slice();
+const allPeople = () => { const seen = new Map(); state.rows.forEach(r => splitNames(r.assignee).forEach(nm => { if (!seen.has(nm.toLowerCase())) seen.set(nm.toLowerCase(), nm); })); teamPeople().forEach(nm => { if (!seen.has(nm.toLowerCase())) seen.set(nm.toLowerCase(), nm); }); return [...seen.values()]; };
+let tPerson = null; // the person whose menu is open: their key, '' for Unassigned, null for “+ Add person”
+const menuAnchorAt = rect => { Object.assign(healthAnchor.style, { left: rect.left + 'px', top: rect.top + 'px', width: Math.min(rect.width, 260) + 'px', height: rect.height + 'px' }); return healthAnchor; };
+function personMenu(key, rect) {
+  if (key != null && !personRows(key).length && !teamPeople().some(x => x.toLowerCase() === key)) return;
+  if (key != null && !selIds().length) pickPerson(key, false); // nothing selected yet: their tasks are, so the row lights up
+  tPerson = key;
+  const r = { left: rect.left, top: rect.top, width: rect.width, height: Math.min(rect.height, 56) };
+  if (menuKind === 'tperson' && !menuEl.hidden) closeMenu();
+  toggleMenu('tperson', menuAnchorAt(r));
+}
+/** change who is on tasks: `fn(names)` returns the new list for each row */
+function setPeople(rows, fn, msg, keep) {
+  if (!rows.length && !keep) return;
+  commit();
+  rows.forEach(r => { r.assignee = splitNames(fn(splitNames(r.assignee)).join(', ')).join(', '); ensureAssigneeShown(r); });
+  if (keep) keep(state.settings);
+  commit(); refresh();
+  if (msg) toast(msg + ' — Undo reverts');
+}
+const sameName = (a, b) => a.toLowerCase() === b.toLowerCase();
+function personAct(act, arg) {
+  const key = tPerson, lane = scene.team && scene.team.lanes.find(l => l.key === key), name = lane ? lane.name : '';
+  const close = () => closeMenu();
+  const keepOn = nm => S => { if (!S.teamPeople.some(x => sameName(x, nm))) S.teamPeople = S.teamPeople.concat(nm).slice(0, 60); };
+  if (act === 'add') { // a new person, with nothing yet; if tasks are selected that aren't anyone's in particular, they get them
+    const nm = splitNames(arg)[0];
+    if (!nm) return;
+    close();
+    if (allPeople().some(x => sameName(x, nm))) { toast(`${nm} is already on the team`); return; }
+    setPeople([], x => x, '', keepOn(nm));
+    toast(`${nm} added. Drag tasks onto their row, or select tasks and click their name to give them the tasks`);
+    return;
+  }
+  if (act === 'select') { close(); pickPerson(key, false); return; }
+  if (act === 'give-sel' || act === 'add-sel') {
+    const rows = leafRows(selIds());
+    close();
+    setPeople(rows, names => act === 'give-sel' ? [name] : names.concat(name), `${rows.length} ${rows.length === 1 ? 'task' : 'tasks'} ${act === 'give-sel' ? 'given to' : 'now also on'} ${name}`);
+    return;
+  }
+  if (act === 'hand') { // all of this person's tasks (or every unassigned one) to someone, new or not
+    const to = splitNames(arg)[0];
+    if (!to || (key && sameName(to, name))) return;
+    const rows = personRows(key);
+    close();
+    setPeople(rows, names => key ? names.map(x => sameName(x, name) ? to : x) : [to], `${rows.length} ${rows.length === 1 ? 'task' : 'tasks'} ${key ? `moved from ${name} to ${to}` : `with nobody on them given to ${to}`}`, key ? keepOn(name) : null);
+    return;
+  }
+  if (act === 'rename') {
+    const to = String(arg || '').replace(/[,;]/g, ' ').trim().slice(0, 60);
+    if (!to || to === name) { close(); return; }
+    close();
+    setPeople(personRows(key), names => names.map(x => sameName(x, name) ? to : x), `${name} is now ${to}`, S => { S.teamPeople = S.teamPeople.map(x => sameName(x, name) ? to : x); });
+    return;
+  }
+  if (act === 'off') { // off every task, but still on the team so they can be given others
+    const rows = personRows(key);
+    close();
+    setPeople(rows, names => names.filter(x => !sameName(x, name)), `${name} taken off ${rows.length} ${rows.length === 1 ? 'task' : 'tasks'}`, keepOn(name));
+    return;
+  }
+  if (act === 'remove') { close(); setPeople([], x => x, `${name} removed from the Team view`, S => { S.teamPeople = S.teamPeople.filter(x => !sameName(x, name)); }); }
+}
+function personMenuHtml() {
+  const key = tPerson, b = (act, label, extra, cls) => `<button class="mi${cls ? ' ' + cls : ''}" role="menuitem" data-tp="${act}"${extra || ''}>${label}</button>`;
+  const inp = (act, ph, val) => `<div class="m-in"><input class="inp" data-tp-in="${act}" placeholder="${esc(ph)}" value="${esc(val || '')}" autocomplete="off" aria-label="${esc(ph)}"></div>`;
+  if (key == null) return `<div class="m-head">Add a person</div>` + inp('add', 'Their name, then Enter') + `<p class="m-note">They get a row with nothing on it. Drag tasks onto it, or select tasks and click their name.</p>`;
+  const lane = scene.team && scene.team.lanes.find(l => l.key === key);
+  if (!lane) return '';
+  const name = lane.name || 'Unassigned', mine = personRows(key), sel = leafRows(selIds()), others = allPeople().filter(x => !key || !sameName(x, lane.name));
+  const notMine = sel.filter(r => !mine.includes(r)).length;
+  let h = `<div class="m-head">${esc(name)} · ${mine.length} ${mine.length === 1 ? 'task' : 'tasks'}</div>`;
+  if (key && sel.length && notMine) h += b('give-sel', `${avatarsHtml([name])}Give the ${sel.length} selected ${sel.length === 1 ? 'task' : 'tasks'} to ${esc(name)}`) + b('add-sel', `Add ${esc(name)} to them too`);
+  if (mine.length && !(sel.length === mine.length && mine.every(r => sel.includes(r)))) h += b('select', `Select ${key ? 'their' : 'the'} ${mine.length} ${mine.length === 1 ? 'task' : 'tasks'}`);
+  if (mine.length) {
+    h += `<div class="msep" role="separator"></div><div class="m-head">${key ? (mine.length === 1 ? 'Hand it to' : `Hand all ${mine.length} to`) : mine.length === 1 ? 'Assign it to' : `Assign all ${mine.length} to`}</div>`
+      + others.map(nm => b('hand', `${avatarsHtml([nm])}${esc(nm)}`, ` data-to="${esc(nm)}"`)).join('')
+      + inp('hand', others.length ? 'Someone new, then Enter' : 'A name, then Enter');
+  }
+  if (key) {
+    h += `<div class="msep" role="separator"></div><div class="m-head">Rename</div>` + inp('rename', 'New name, then Enter', lane.name);
+    h += `<div class="msep" role="separator"></div>` + (mine.length ? b('off', `Take ${esc(name)} off ${mine.length === 1 ? 'their task' : 'all their tasks'}`, '', 'danger') : b('remove', 'Remove from the Team view', '', 'danger'));
+  }
+  return h;
+}
 const laneAt = y => (scene.team ? scene.team.lanes.find(l => y >= l.y && y < l.y + l.h) : null);
 /** ← → in the views: a roadmap card moves to the next column; elsewhere nothing (dates are changed in the Gantt) */
 function viewArrow(d) {
@@ -4489,7 +4593,11 @@ svg.addEventListener('pointerup', e => {
   if (!d) return;
   if (d.moved) {
     if (d.rm) roadmapDrop(d.rm.id, d.rm.col, d.rm.index);
-    else if (d.team && d.team.to != null) reassign(d.id, d.from, d.team.to);
+    else if (d.team && d.team.to != null) {
+      const ids = selIds(), was = d.from && scene.team.lanes.find(l => l.key === d.from);
+      if (ids.length > 1 && ids.includes(d.id)) reassignMany(ids, d.from, d.team.to); else reassign(d.id, d.from, d.team.to);
+      if (was && was.name && !personRows(d.from).length && !teamPeople().some(x => sameName(x, was.name))) state.settings.teamPeople = teamPeople().concat(was.name).slice(0, 60); // their row stays, empty, to give them something else
+    }
     const did = d.dragId || d.id;
     if (sel !== did) { sel = did; multi = new Set(); }
     commit(); refresh();
@@ -4498,7 +4606,8 @@ svg.addEventListener('pointerup', e => {
   const { role, id } = d;
   if (role === 'title') { editTitle(d.rect); return; }
   if (!id) return;
-  if (role === 'tm-person') { pickPerson(id.slice(3), !!d.mod); return; }
+  if (role === 'tm-person') { if (d.mod) pickPerson(id.slice(3), true); else personMenu(id.slice(3), cellRect(role, id, d.rect)); return; }
+  if (role === 'tm-addperson') { personMenu(null, cellRect(role, id, d.rect)); return; }
   if (d.mod) { multiSelect(id, d.mod); return; }
   if (role === 'st-health') { healthMenu(id, cellRect(role, id, d.rect)); return; }
   if (role === 'st-next') { select(id, { quiet: true }); editViewText(id, 'nextSteps', cellRect(role, id, d.rect)); return; }

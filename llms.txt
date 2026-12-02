@@ -228,7 +228,7 @@ The person says "Give me a status update for the website relaunch: discovery is 
 
 https://slideline.co/#plan={'title':'Website_relaunch_status','items':[{'name':'Discovery','status':'green','items':[{'name':'Stakeholder_interviews','start':'2027-01-04','end':'2027-01-15','owner':'Priya','progress':100},{'name':'Research_synthesis','start':'2027-01-18','end':'2027-01-22','owner':'Sam','progress':100}]},{'name':'Design','status':'amber','risks':'Brand_guidelines_late;_Sign-off_may_slip_a_week','nextSteps':'Finish_wireframes;_Start_visual_design','items':[{'name':'Wireframes','start':'2027-01-25','end':'2027-02-05','owner':'Lena','progress':60},{'name':'Visual_design','start':'2027-02-08','end':'2027-02-19','owner':'Marco'}]},{'name':'Build','status':'green','items':[{'name':'Front-end','start':'2027-02-22','end':'2027-03-19','owner':'Ana'},{'name':'Go-live','milestone':true,'date':'2027-03-26'}]}]}&style=view:status
 
-For the same plan as a roadmap by quarter, end the link with &style=view:roadmap; for who is doing what, &style=view:team.
+For the same plan as a roadmap by quarter, end the link with &style=view:roadmap; for who is doing what, &style=view:team. To show people who have nothing assigned yet as empty rows on the Team view (free capacity), add teamPeople, e.g. &style=view:team,teamPeople:['Nina_Patel','Rui_Costa'].
 
 Links can start with #via=share& or #via=file& (Slideline adds these to count how a link was opened). Read past them, and keep them or drop them; the link opens either way.
 

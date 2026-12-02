@@ -629,6 +629,7 @@ html { touch-action: pan-x pan-y; }
 .pop-menu .mi[aria-checked="mixed"] { font-weight: 500; }
 .pop-menu .m-in { padding: 4px 4px 2px; }
 .pop-menu .m-in .inp { width: 100%; height: 32px; font-size: 13px; }
+.pop-menu .m-note { margin: 2px 9px 6px; max-width: 240px; font-size: 11.5px; line-height: 1.4; color: var(--muted); }
 .pop-menu .mi.danger { color: #c0262d; }
 .pop-menu .mi:disabled { opacity: 0.45; cursor: default; background: none; }
 .pop-menu .m-sw { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px; max-width: 250px; }

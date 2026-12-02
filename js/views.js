@@ -437,6 +437,8 @@ function teamScene(state, opts) {
       byKey.get(key).tasks.push(n);
     });
   });
+  // people added on the Team view who have nothing yet (settings.teamPeople): a row each, free all along, ready to be given tasks
+  (Array.isArray(S.teamPeople) ? S.teamPeople : []).forEach(nm => { const key = String(nm).toLowerCase(); if (nm && !byKey.has(key)) { const l = { key, name: nm, tasks: [] }; byKey.set(key, l); lanes.push(l); } });
   if (byKey.has('')) lanes.push(byKey.get(''));
   const drag = opts.team || null; // { id, from, to, dy, y0 } while a bar is dragged to someone else
   const s0 = mondayOf(span[0]), e0 = span[1], weeks = Math.max(1, Math.ceil((e0 - s0 + 1) / 7));
@@ -553,6 +555,13 @@ function teamScene(state, opts) {
   } else if (drag && drag.dy) {
     const n = info.find(x => x.row.id === drag.id);
     if (n) { const bx = X(n.start), bw = Math.max(6, (n.end - n.start + 1) * ppd - 2), col = f.colorOf(n); items.push({ t: 'rect', x: bx + 2, y: drag.y0 + drag.dy + 4, w: bw, h: barH, r: f.radius(barH), fill: '#0f172a', opacity: 0.12, ui: true }, { t: 'rect', x: bx, y: drag.y0 + drag.dy, w: bw, h: barH, r: f.radius(barH), fill: col, ui: true }); }
+  }
+  // on screen: a row for adding someone, who can then be given tasks
+  if (f.live) {
+    const ah = Math.round(fs * 2.2);
+    items.push({ t: 'text', x: pad + 4, y: y + ah / 2 + 2, text: '+ Add person', size: subS, weight: 600, fill: SEL_RING, anchor: 'start', ui: true });
+    items.push({ t: 'rect', x: pad - 6, y: y + 2, w: labelW - 4, h: ah, hit: true, role: 'tm-addperson', id: 'tm-add' });
+    y += ah + 2;
   }
   // a key for the marks
   y += 14;
