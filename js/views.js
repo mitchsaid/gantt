@@ -76,6 +76,17 @@ function wrapText(text, maxW, size, weight, font, maxLines) {
   return lines;
 }
 
+/** each view's own text size and fit: settings.rmText / stText / tmText ('chart' follows the Gantt's text size, or a size in pt),
+ *  and rmFit / stFit / tmFit (keep the view on the canvas, shrinking its text and spacing until it fits) */
+const VIEW_KEY = { roadmap: 'rm', status: 'st', team: 'tm' };
+const viewTextPt = (S, v) => { const t = S[(VIEW_KEY[v] || 'rm') + 'Text']; return t != null && t !== 'chart' && +t > 0 ? clamp(+t, 5, 48) : null; };
+const viewFits = (S, v) => !!S[(VIEW_KEY[v] || 'rm') + 'Fit'];
+/** the text size a view starts from, in px (before any shrinking to fit) */
+function viewBaseFs(S, v) {
+  const own = viewTextPt(S, v);
+  if (own) return Math.round(own * 96 / 72 * 2) / 2;
+  return !S.textAuto && +S.textPt > 0 ? Math.round(clamp(+S.textPt, 5, 48) * 96 / 72 * 2) / 2 : 16;
+}
 /** what every view shares: colours, sizes, the title, and the finished scene */
 function viewFrame(state, opts, sub) {
   const S = state.settings, font = S.font, live = opts.k != null; // the screen passes k; exports don't
@@ -91,7 +102,7 @@ function viewFrame(state, opts, sub) {
     S, font, live, info, cv, W, pad, lightText, surface, text,
     muted: mix(text, surface, 0.42), faint: mix(text, surface, 0.62), grid: mix(text, surface, 0.9), gridStrong: mix(text, surface, 0.8), tint: mix(text, surface, 0.955),
     palette: paletteOf(S).colors,
-    fs: !S.textAuto && +S.textPt > 0 ? Math.round(clamp(+S.textPt, 5, 48) * 96 / 72 * 2) / 2 : 16,
+    fs: Math.max(7, Math.round(viewBaseFs(S, viewOf(S)) * (opts.fsK || 1) * 2) / 2),
     items: [], outlines: [], sel: new Set(opts.selSet || (opts.sel ? [opts.sel] : [])),
     ref: viewRefDay(S), shownTitle: '',
   };
@@ -122,12 +133,13 @@ function viewFrame(state, opts, sub) {
   }
   f.y = y;
   f.finish = (bottom, extra) => {
-    const fixedPx = S.fit === 'fixed' ? Math.round(cv.h * PX_PER_IN) : null;
-    const H = Math.max(Math.ceil(bottom + pad), fixedPx || 0, 200);
+    // the canvas holds the view when its height is fixed, or when the view is set to fit it; otherwise the height follows the view
+    const fixedPx = S.fit === 'fixed' || viewFits(S, viewOf(S)) ? Math.round(cv.h * PX_PER_IN) : null;
+    const needH = Math.max(Math.ceil(bottom + pad), 200), H = Math.max(needH, fixedPx || 0);
     if (!S.bgTransparent) items.unshift({ t: 'rect', x: 0, y: 0, w: W, h: H, r: 0, fill: S.bg, role: 'bg' });
     return Object.assign({
       view: viewOf(S), k: opts.k || 1, touch: !!opts.touch, w: W, h: H, items, outlines: f.outlines, exec: false, title: f.shownTitle, info, font,
-      transparent: S.bgTransparent, lightText, pad, fs: f.fs, hs2: Math.round(f.fs * 0.84 * 2) / 2, canvas: cv, fixedPx, needH: H, fits: true,
+      transparent: S.bgTransparent, lightText, pad, fs: f.fs, hs2: Math.round(f.fs * 0.84 * 2) / 2, canvas: cv, fixedPx, needH, fits: !fixedPx || needH <= fixedPx + 1, fsK: opts.fsK || 1,
       ppd: 1, range: [0, 0], cidx: {}, markerX: null, marker: null, rowH: 0, x0: pad,
     }, extra || {});
   };
@@ -145,6 +157,18 @@ function viewFrame(state, opts, sub) {
 
 function buildViewScene(state, opts) {
   opts = opts || {};
+  const S = state.settings, v = viewOf(S), one = o => buildViewSceneAt(state, o);
+  const s = one(opts);
+  if (s.fits || !viewFits(S, v)) return s;
+  // fit to canvas: everything scaled down together (text, rows, cards) until it fits, down to text of about 6 pt
+  const at = k => one(Object.assign({}, opts, { fsK: k })), lo0 = Math.max(0.2, 8 / s.fs);
+  let best = at(lo0);
+  if (!best.fits) return best;
+  let lo = lo0, hi = 1;
+  for (let i = 0; i < 7; i++) { const m = (lo + hi) / 2, t = at(m); if (t.fits) { best = t; lo = m; } else hi = m; }
+  return best;
+}
+function buildViewSceneAt(state, opts) {
   const v = viewOf(state.settings);
   if (v === 'roadmap') return roadmapScene(state, opts);
   if (v === 'status') return statusScene(state, opts);
@@ -177,7 +201,7 @@ function roadmapScene(state, opts) {
     if (owners.length) h += lineLH;
     if (dates) h += lineLH;
     if (kids.length) h += 6 + (shownK.length + (kids.length > shownK.length ? 1 : 0)) * lineLH;
-    if (prog != null) h += 14;
+    if (prog != null) h += Math.round(fs * 0.875);
     if (adds) h += (kids.length ? 0 : 6) + lineLH;
     h += cp;
     const draw = (x, y, ghost) => {
@@ -209,7 +233,7 @@ function roadmapScene(state, opts) {
         out.push({ t: 'rect', x: x + tx, y: by, w: bw, h: 5, r: 2.5, fill: mix(text, surface, 0.9) });
         if (prog > 0) out.push({ t: 'rect', x: x + tx, y: by, w: Math.max(5, bw * prog / 100), h: 5, r: 2.5, fill: col });
         out.push({ t: 'text', x: x + cardW - cp, y: by + 2.5, text: prog + '%', size: lineS - 1, weight: 600, fill: muted, anchor: 'end' });
-        cy += 14;
+        cy += Math.round(fs * 0.875);
       }
       if (adds) {
         if (!kids.length) cy += 6;
@@ -228,7 +252,7 @@ function roadmapScene(state, opts) {
   // while dragging, the card leaves its column and a gap opens where it would land
   let dragged = null;
   if (drag) cols.forEach(c => { const i = c.list.findIndex(L => L.n.row.id === drag.id); if (i >= 0) dragged = c.list.splice(i, 1)[0]; });
-  const top = f.y, cardGap = 10;
+  const top = f.y, cardGap = Math.max(4, Math.round(fs * 0.625));
   let bottom = top + headH + 40;
   const geo = [];
   cols.forEach(c => {
@@ -312,7 +336,7 @@ function statusScene(state, opts) {
   let cx = pad;
   const C = {};
   COLS.forEach(([k, label, w]) => { C[k] = { x: cx, w: tableW * w, label }; cx += tableW * w; });
-  const cellPad = 12, lineS = Math.round(fs * 0.9 * 2) / 2, lineLH = Math.round(lineS * 1.45), nameS = Math.round(fs * 1.02 * 2) / 2, nameLH = Math.round(nameS * 1.3);
+  const cellPad = Math.max(4, Math.round(fs * 0.75)), lineS = Math.round(fs * 0.9 * 2) / 2, lineLH = Math.round(lineS * 1.45), nameS = Math.round(fs * 1.02 * 2) / 2, nameLH = Math.round(nameS * 1.3);
   let y = f.y;
   // the overall line: counts by status, and where the finish stands
   {
@@ -446,7 +470,7 @@ function teamScene(state, opts) {
   const labelW = clamp(Math.max(...lanes.map(l => Math.max(M(l.name || 'Unassigned', nameS, 700), M('12 tasks · 10 free weeks', subS, 600)))) + av + 30, 170, W * 0.26);
   const gx = pad + labelW, gw = W - pad - gx, colW = gw / weeks, ppd = gw / (weeks * 7);
   const X = d => gx + (d - s0) * ppd;
-  const barH = Math.round(fs * 1.75), vgap = 6, lanePad = 10;
+  const barH = Math.round(fs * 1.75), vgap = Math.max(2, Math.round(fs * 0.375)), lanePad = Math.max(3, Math.round(fs * 0.625));
   let y = f.y;
   // the header: each week's Monday, thinned out when the weeks are narrow; months above
   const hs = Math.round(fs * 0.8 * 2) / 2, step = Math.max(1, Math.ceil((M('30 Sep', hs, 500) + 12) / colW));

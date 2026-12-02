@@ -70,6 +70,11 @@ function sanitize(st) {
   if (!STATUS[st.settings.projectStatus]) st.settings.projectStatus = '';
   if (!VIEWS.includes(st.settings.view)) st.settings.view = 'gantt';
   if (st.settings.rmColumns !== 'custom') st.settings.rmColumns = 'quarters';
+  ['rm', 'st', 'tm'].forEach(v => { // each view's own text size ('chart' = same as the Gantt) and whether it shrinks to fit the canvas
+    const t = st.settings[v + 'Text'];
+    st.settings[v + 'Text'] = t != null && t !== 'chart' && Number.isFinite(+t) && +t > 0 ? String(Math.round(clamp(+t, 6, 32))) : 'chart';
+    st.settings[v + 'Fit'] = st.settings[v + 'Fit'] === true;
+  });
   { const seen = new Set(); st.settings.teamPeople = (Array.isArray(st.settings.teamPeople) ? st.settings.teamPeople : []).map(x => String(x == null ? '' : x).replace(/[,;]/g, ' ').trim().slice(0, 60)).filter(x => x && !seen.has(x.toLowerCase()) && seen.add(x.toLowerCase())).slice(0, 60); } // Team: people with nothing assigned yet
   st.settings.rmRanges = (Array.isArray(st.settings.rmRanges) ? st.settings.rmRanges : []).filter(r => r && Number.isFinite(+r.from)).slice(0, 12).map((r, i) => { const f = Math.round(+r.from); return { name: String(r.name == null ? `Range ${i + 1}` : r.name).slice(0, 40), from: f, to: Math.max(f, Number.isFinite(+r.to) ? Math.round(+r.to) : f) }; });
   if (!['left', 'center', 'right'].includes(st.settings.barAlign)) st.settings.barAlign = 'left';
@@ -256,6 +261,21 @@ function drawScene(sc, scale) {
 
 const coarse = matchMedia('(pointer: coarse)');
 const noZoomType = matchMedia('(max-width: 860px), (pointer: coarse)'); // where text fields are 16px+ (style.css)
+/** On a canvas of fixed height, what runs past its bottom edge: a dashed line where the canvas ends, a faint wash over what is past
+ *  it, and a small note saying by how much. The same in the Gantt and every view; on screen only. */
+const OVER = '#c2410c';
+function overflowSvg(sc) {
+  if (!sc || !sc.fixedPx || sc.fits) return '';
+  const y = sc.fixedPx, over = Math.max(0, sc.needH - sc.fixedPx), inch = Math.round(over / PX_PER_IN * 10) / 10, size = Math.round(sc.w / 1280 * 14);
+  const v = viewOf(state.settings), fix = v === 'gantt' ? 'see the note under the chart' : 'try Fit to canvas in Design';
+  const label = `Canvas ends here · ${inch ? inch + ' in' : 'a little'} more below · ${fix}`;
+  return sceneToSvg({ w: sc.w, items: [
+    { t: 'rect', x: 0, y, w: sc.w, h: Math.max(0, sc.h - y), r: 0, fill: OVER, opacity: 0.045, ui: true },
+    { t: 'line', x1: 0, y1: y, x2: sc.w, y2: y, stroke: OVER, sw: 1.25, dash: [6, 5], ui: true },
+    { t: 'rect', x: sc.w - 12 - measureText(label, size, 600, sc.font) - 16, y: y - size * 1.7, w: measureText(label, size, 600, sc.font) + 16, h: size * 1.7, r: size * 0.5, fill: '#fff7ed', stroke: OVER, sw: 1, opacity: 0.96, ui: true },
+    { t: 'text', x: sc.w - 20, y: y - size * 0.85, text: label, size, weight: 600, fill: OVER, anchor: 'end', ui: true },
+  ] }, true).replace(/<line /, '<line class="over-line" ');
+}
 function renderChart() {
   const sw = svg.getBoundingClientRect().width;
   // handles are sized in screen pixels (k = chart units per pixel), and bigger for a finger
@@ -271,7 +291,7 @@ function renderChart() {
   syncViewbar();
   svg.setAttribute('viewBox', `0 0 ${scene.w} ${scene.h}`);
   svg.setAttribute('font-family', `'${scene.font}', system-ui, sans-serif`);
-  svg.innerHTML = sceneToSvg(scene, true) + '<g id="hov" pointer-events="none"></g>';
+  svg.innerHTML = sceneToSvg(scene, true) + overflowSvg(scene) + '<g id="hov" pointer-events="none"></g>';
   drawHover(); syncLookbar();
   const wrap = $('#canvas-wrap');
   wrap.classList.toggle('transparent', scene.transparent);
@@ -1301,6 +1321,7 @@ svg.addEventListener('pointercancel', () => { touchTap = null; endDrag(); }); //
 // Sections run from the page as a whole (Canvas) through time (Timeline), what sits on it (Tasks, Milestones), how the plan is
 // doing (Progress, Status) to the look (Colour, Text). Each control can carry `kw` (extra words the search finds it by), `dep`
 // (the control that reveals it, when that isn't the switch just above it) and `why` (said in search results while it is hidden).
+const VIEW_TEXT_OPTS = [['chart', 'Same as the Gantt']].concat(Array.from({ length: 27 }, (_, i) => [String(i + 6), (i + 6) + ' pt'])); // a view's own text size, or the Gantt's
 const DESIGN = [
   ['canvas', 'Canvas', [
     { type: 'head', label: 'View' },
@@ -1323,6 +1344,10 @@ const DESIGN = [
   ['roadmap', 'Roadmap', [
     { k: 'rmColumns', type: 'seg', label: 'Columns', kw: 'roadmap quarters ranges phases periods named custom windows', opts: [['quarters', 'Quarters'], ['custom', 'Named ranges']] },
     { k: 'rmRanges', type: 'rmranges', label: 'Date ranges', sub: true, col: true, kw: 'roadmap custom named ranges phases periods add', when: s => s.rmColumns === 'custom' },
+    { type: 'head', label: 'Size' },
+    { k: 'rmText', type: 'select', label: 'Text size', kw: 'roadmap font size points text smaller larger', opts: VIEW_TEXT_OPTS },
+    { k: 'rmFit', type: 'toggle', label: 'Fit to canvas', kw: 'roadmap fit canvas page slide shrink scale overflow too tall', why: 'Keeps the roadmap on the canvas (Canvas → Canvas size), shrinking its text and spacing when it would run past the bottom.' },
+    { type: 'head', label: 'Cards' },
     { k: 'rmDates', type: 'toggle', label: 'Dates on the cards', kw: 'roadmap start end span' },
     { k: 'rmTasks', type: 'toggle', label: 'Tasks on the cards', kw: 'roadmap card list items' },
     { k: 'rmOwners', type: 'toggle', label: 'Owners', kw: 'roadmap assignees people' },
@@ -1331,11 +1356,19 @@ const DESIGN = [
     { k: '_rmNote', type: 'note', label: 'Each column is a window of dates, and a card sits in the one its start falls in. Dragging a card to another column moves its dates (and everything inside it) into that window, keeping their lengths; ← → do the same for the selected card, and Undo puts it back. Drag up and down to reorder (the plan’s order follows). Click a selected card or task name to rename it; + Add task on the selected card and + Add under a column make new ones, ready to name.' },
   ]],
   ['statusview', 'Status update', [
+    { type: 'head', label: 'Size' },
+    { k: 'stText', type: 'select', label: 'Text size', kw: 'status update font size points text smaller larger', opts: VIEW_TEXT_OPTS },
+    { k: 'stFit', type: 'toggle', label: 'Fit to canvas', kw: 'status update fit canvas page slide shrink scale overflow too tall', why: 'Keeps the status update on the canvas (Canvas → Canvas size), shrinking its text and spacing when it would run past the bottom.' },
+    { type: 'head', label: 'Table' },
     { k: 'stAuto', type: 'toggle', label: 'Fill “Next 2 weeks” from the plan', kw: 'status next steps automatic upcoming' },
     { k: 'stOwners', type: 'toggle', label: 'Owners under each area', kw: 'status assignees people' },
     { k: '_stNote', type: 'note', label: 'Click a health dot to pick a status from the plan’s list (Status → Edit statuses… changes the list), and click Next 2 weeks or Risks to type them (separate points with ;). An area’s progress adds up its tasks. Lateness is measured against the baseline when there is one, otherwise against the date marker’s date, or today.' },
   ]],
   ['team', 'Team', [
+    { type: 'head', label: 'Size' },
+    { k: 'tmText', type: 'select', label: 'Text size', kw: 'team view font size points text smaller larger', opts: VIEW_TEXT_OPTS },
+    { k: 'tmFit', type: 'toggle', label: 'Fit to canvas', kw: 'team view fit canvas page slide shrink scale overflow too tall', why: 'Keeps the team view on the canvas (Canvas → Canvas size), shrinking its text and spacing when it would run past the bottom.' },
+    { type: 'head', label: 'People' },
     { k: 'teamClash', type: 'toggle', label: 'Flag double-booking', kw: 'team clash overlap overallocated conflict' },
     { k: 'teamFree', type: 'toggle', label: 'Shade free weeks', kw: 'team availability capacity idle' },
     { k: '_tmNote', type: 'note', label: 'One row per person, from each task’s assignees. Click a person’s name for their menu: hand all their tasks to someone (or give every unassigned task to someone), give them the tasks you’ve selected, rename them, or take them off everything. + Add person under the rows adds someone with nothing yet, to drag tasks onto. Shift or Ctrl/⌘-click a name selects their tasks along with what’s selected, and dragging one of several selected bars moves them all. Drag a bar to someone else’s row to hand it over, or drag either end of it to change its dates. Click a selected bar to rename it. Weekends never count as a clash.' },
@@ -1696,7 +1729,12 @@ function syncDesign() {
   if (scene) { // sizes in real units, and a warning when a fixed canvas can't hold the plan
     const cv = scene.canvas, f = x => (Math.round(x * 100) / 100).toString();
     const ci = $('#canvas-info'), ti = $('#text-info');
-    if (ci) { ci.textContent = scene.fixedPx && !scene.fits ? `⚠ Doesn't fit: the plan needs ${f(scene.needH / PX_PER_IN)} in of ${f(cv.h)} in. The options under the chart can make room — or use “Fit content”, remove rows, or pick a taller canvas.` : `${f(cv.w)} × ${f(cv.h)} in${scene.fixedPx ? '' : ' wide — height follows the plan'}`; ci.classList.toggle('warn', !!(scene.fixedPx && !scene.fits)); }
+    if (ci) {
+      const vw = viewOf(S), vn = vw === 'gantt' ? 'plan' : VIEW_NAMES[vw], fitOn = vw !== 'gantt' && viewFits(S, vw);
+      const how = vw === 'gantt' ? 'The options under the chart can make room — or use “Fit content”, remove rows, or pick a taller canvas.' : fitOn ? 'It is already shrunk as far as it goes: pick a taller canvas, or show less on it.' : `Turn on Fit to canvas in ${VIEW_NAMES[vw]} to shrink it onto the canvas, use “Fit content”, or pick a taller canvas.`;
+      ci.textContent = scene.fixedPx && !scene.fits ? `⚠ Doesn't fit: the ${vn.toLowerCase()} needs ${f(scene.needH / PX_PER_IN)} in of ${f(cv.h)} in. ${how}` : `${f(cv.w)} × ${f(cv.h)} in${scene.fixedPx ? (fitOn && scene.fsK < 0.999 ? ` — ${vn} shrunk to ${Math.round(scene.fsK * 100)}% to fit` : '') : ' wide — height follows the plan'}`;
+      ci.classList.toggle('warn', !!(scene.fixedPx && !scene.fits));
+    }
     syncDaysOff(); syncRanges();
     const de = $('#date-ex');
     if (de) de.textContent = `Example: ${fmtDate(toDay(2026, 11, 9), { f: S.dateFormat || 'text', o: S.dateOrder || 'dmy' })} — also used for milestone dates, the legend and the panels.`;
@@ -4196,8 +4234,13 @@ const VIEW_SHOWS = {
   team: [['teamClash', 'Clashes', 'Flag double-booking'], ['teamFree', 'Free weeks', 'Shade free weeks']],
 };
 const VIEW_SECTION = { roadmap: 'roadmap', status: 'statusview', team: 'team' };
-function viewLookHtml(c, { ib, sep, scope, more, size }) {
-  const S = state.settings, v = viewOf(S);
+function viewLookHtml(c, { ib, sep, scope, more }) {
+  const S = state.settings, v = viewOf(S), vk = VIEW_KEY[v], own = viewTextPt(S, v), basePt = Math.round(viewBaseFs(S, v) * 0.75 * 2) / 2;
+  const shown = scene && scene.fsK && scene.fsK < 0.999 ? ` (shrunk to ${Math.round(scene.fsK * 100)}% to fit)` : '';
+  const size = ib('data-lb="vts" data-v="-1"', LB_ICON.smaller, 'Smaller text in this view', null)
+    + `<button class="lb-ts" data-lb="vts" data-v="chart"${own ? tipAttr(`${VIEW_NAMES[v]} text: ${own} pt${shown}`, 'Click to use the Gantt’s text size again') : tipAttr(`Text: same as the Gantt (${basePt} pt)${shown}`, '− and + give this view its own size')}>${own ? own + ' pt' : 'Auto'}</button>`
+    + ib('data-lb="vts" data-v="1"', LB_ICON.larger, 'Larger text in this view', null)
+    + `<button class="lb-tg${viewFits(S, v) ? ' on' : ''}" data-lb="vtoggle" data-k="${vk}Fit" data-off="1" aria-pressed="${viewFits(S, v)}"${tipAttr('Fit to canvas', viewFits(S, v) ? 'On: text and spacing shrink so the view stays on the canvas' : 'Shrink the text and spacing so the view stays on the canvas')}>Fit</button>`;
   const shows = (VIEW_SHOWS[v] || []).map(([k, l, tip]) => { const on = S[k] !== false; return `<button class="lb-tg${on ? ' on' : ''}" data-lb="vtoggle" data-k="${k}" aria-pressed="${on}"${tipAttr(tip, on ? 'Click to hide' : 'Click to show')}>${l}</button>`; }).join('');
   const corners = v !== 'team' ? '' : sep + ['square', 'rounded', 'pill'].map(x => ib(`data-lb="set" data-k="corners" data-v="${x}"`, LB_ICON[{ square: 'cSq', rounded: 'cRd', pill: 'cPill' }[x]], { square: 'Square corners', rounded: 'Rounded corners', pill: 'Pill-shaped' }[x] + ' on the bars', S.corners === x)).join('');
   let h;
@@ -4233,7 +4276,8 @@ if (lookbar) {
     const S = state.settings, a = b.dataset.lb;
     if (a === 'set') { const k = b.dataset.k, c = designCtl[k]; setSetting(k, c && c.num ? +b.dataset.v : c && c.bool ? b.dataset.v === 'true' : b.dataset.v); }
     else if (a === 'toggle') setSetting(b.dataset.k, !S[b.dataset.k]);
-    else if (a === 'vtoggle') setSetting(b.dataset.k, S[b.dataset.k] === false); // these are on unless switched off
+    else if (a === 'vtoggle') setSetting(b.dataset.k, b.dataset.off ? !S[b.dataset.k] : S[b.dataset.k] === false); // most are on unless switched off; data-off ones are off unless switched on
+    else if (a === 'vts') { const v = viewOf(S), k = VIEW_KEY[v] + 'Text'; if (b.dataset.v === 'chart') setSetting(k, 'chart'); else setSetting(k, String(clamp(Math.round(viewTextPt(S, v) || viewBaseFs(S, v) * 0.75) + +b.dataset.v, 6, 32))); }
     else if (a === 'ts') {
       if (b.dataset.v === 'auto') { if (S.textAuto === false) setSetting('textAuto', true); }
       else { const from = S.textAuto !== false && scene ? Math.round(scene.fs * 0.75 * 2) / 2 : S.textPt; S.textAuto = false; setSetting('textPt', clamp(from + +b.dataset.v, 5, 48)); }
