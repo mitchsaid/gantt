@@ -1,6 +1,6 @@
 'use strict';
 // Shown in the top bar so it is obvious which build is loaded. Bump with every release, together with the ?v= in index.html.
-const APP_VERSION = 'v148';
+const APP_VERSION = 'v149';
 /* Core: dates, colours, import parsing and chart layout. No DOM side effects. */
 
 // ---------------------------------------------------------------- dates
@@ -306,7 +306,7 @@ function canvasOf(S) {
 // ---------------------------------------------------------------- model
 const DEFAULT_STATUSES = [{ id: 'green', name: 'On track', color: '#1f9d55' }, { id: 'amber', name: 'At risk', color: '#d97706' }, { id: 'red', name: 'Off track', color: '#d92d20' }];
 const DEFAULT_SETTINGS = {
-  view: 'gantt', rmColumns: 'quarters', rmRanges: [], rmDates: true, rmTasks: true, rmOwners: true, rmStatus: true, rmProgress: false, stAuto: true, stOwners: true, teamClash: true, teamFree: true, teamPeople: [], rmText: 'chart', stText: 'chart', tmText: 'chart', rmFit: false, stFit: false, tmFit: false, stHideCols: [],
+  view: 'gantt', rmColumns: 'quarters', rmRanges: [], rmDates: true, rmTasks: true, rmOwners: true, rmStatus: true, rmProgress: false, stAuto: true, stOwners: true, teamClash: true, teamFree: true, teamPeople: [], rmText: 'chart', stText: 'chart', tmText: 'chart', rmFit: false, stFit: false, tmFit: false, /* xText 'chart' = Auto; xFit is legacy, folded into Auto by sanitize */ stHideCols: [],
   title: 'Project plan', showTitle: true, titleAuto: false, execView: false, canvas: 'slide169', canvasW: 13.333, canvasH: 7.5, fit: 'content', textAuto: true, textPt: 12, titleScale: 1, overflow: 'outside', wrapNames: false, msAlign: 'auto',
   taskLabels: 'left', areaLabels: 'row', barText: 'auto', barAlign: 'left', barDates: false, barDateKind: 'dates', barDatesPos: 'in', pack: false, scale: 'weeks', sprintWeeks: 2, datePos: 'top', dateMode: 'calendar',
   deps: false, assignees: false, assigneeLevel: 'tasks', assigneeAreas: true, assigneePos: 'under', assigneeNames: false,

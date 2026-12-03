@@ -1,4 +1,4 @@
-// Views and the canvas: each view has its own text size (or the Gantt's), a Fit to canvas switch that shrinks it onto the canvas,
+// Views and the canvas: each view has one Text size — Auto (shrinks to fit a fixed canvas) or a size set by hand, which never shrinks —
 // and every view (the Gantt too) marks where a fixed canvas ends when the plan runs past it, on screen only
 const { chromium } = require('playwright');
 const OUT = process.env.SHOTS || '.';
@@ -13,7 +13,7 @@ if (process.env.SHOTS) { const fs = require('fs'), log0 = console.log; fs.writeF
     localStorage.clear(); state = sampleState();
     const b0 = state.rows[1].start; // more areas than a 16:9 slide holds as a status table
     for (let i = 1; i <= 9; i++) state.rows.push(newRow({ level: 0, name: 'Workstream ' + i, start: b0 + i * 3, end: b0 + i * 3 + 10 }), newRow({ level: 1, name: 'Task ' + i, start: b0 + i * 3, end: b0 + i * 3 + 10, assignee: 'Person ' + (i % 4) }));
-    state.settings.fit = 'fixed';
+    state.settings.fit = 'fixed'; state.settings.stText = '12'; // a size set by hand never shrinks, so the table runs past the slide
     commit(); refresh(); hideGuide(true);
   });
   const fail = msg => { throw new Error(msg); };
@@ -37,17 +37,17 @@ if (process.env.SHOTS) { const fs = require('fs'), log0 = console.log; fs.writeF
   if (!tag.shown || !tag.onLine || !tag.text.startsWith('Canvas ends here')) fail('tag');
   await p.click('.over-tag [data-over="fit"]'); await p.waitForTimeout(300);
   st = await look();
-  console.log('after the tag’s Fit to canvas:', JSON.stringify({ fits: st.fits, fsK: st.fsK, stFit: await p.evaluate(() => state.settings.stFit), tag: await p.evaluate(() => !document.querySelector('.over-tag').hidden) }));
-  if (!st.fits) fail('tag fit');
-  // text size changed by hand while fitted: Fit goes off, and the new size shows (one step up from the shrunk size)
+  console.log('after the tag’s Fit to canvas:', JSON.stringify({ fits: st.fits, fsK: st.fsK, stText: await p.evaluate(() => state.settings.stText), btn: await p.evaluate(() => document.querySelector('#lookbar [data-lb="vts"][data-v="chart"]').textContent), tag: await p.evaluate(() => !document.querySelector('.over-tag').hidden) }));
+  if (!st.fits || await p.evaluate(() => state.settings.stText) !== 'chart') fail('tag fit sets Auto');
+  // + from Auto: a size of your own, one step up from the shrunk size on screen, and it no longer shrinks
   const shrunk = st.fs;
   await p.click('#lookbar [data-lb="vts"][data-v="1"]'); await p.waitForTimeout(250);
-  const hand = await p.evaluate(() => ({ stFit: state.settings.stFit, stText: state.settings.stText, fs: scene.fs, fits: scene.fits, toast: document.querySelector('#toast').textContent }));
-  console.log('A+ while fitted:', JSON.stringify(hand), 'was', shrunk, 'px');
-  if (hand.stFit || !(hand.fs > shrunk)) fail('hand size while fitted');
+  const hand = await p.evaluate(() => ({ stText: state.settings.stText, fs: scene.fs, fsK: scene.fsK, fits: scene.fits }));
+  console.log('A+ from Auto:', JSON.stringify(hand), 'was', shrunk, 'px');
+  if (hand.stText === 'chart' || !(hand.fs > shrunk) || hand.fsK !== 1) fail('hand size from Auto');
   await p.keyboard.press('Control+z'); await p.waitForTimeout(150);
-  console.log('Undo brings Fit back:', await p.evaluate(() => state.settings.stFit + ' ' + state.settings.stText));
-  await p.evaluate(() => { setSetting('stFit', false); setSetting('stText', 'chart'); }); await p.waitForTimeout(200);
+  console.log('Undo goes back to Auto:', await p.evaluate(() => state.settings.stText));
+  await p.evaluate(() => setSetting('stText', '12')); await p.waitForTimeout(200);
   // Make canvas taller: the same width, tall enough
   await p.click('.over-tag [data-over="taller"]'); await p.waitForTimeout(300);
   const tall = await p.evaluate(() => ({ canvas: state.settings.canvas, w: state.settings.canvasW, h: state.settings.canvasH, fits: scene.fits, tag: !document.querySelector('.over-tag').hidden }));
@@ -56,22 +56,20 @@ if (process.env.SHOTS) { const fs = require('fs'), log0 = console.log; fs.writeF
   await p.keyboard.press('Control+z'); await p.waitForTimeout(200);
   console.log('Undo puts the slide back:', await p.evaluate(() => state.settings.canvas + ' fits ' + scene.fits));
 
-  // Fit to canvas, from the look bar
-  await p.click('#lookbar [data-lb="vtoggle"][data-k="stFit"]'); await p.waitForTimeout(300);
+  // Auto, from the look bar's middle button: shrinks onto the fixed canvas; there is no separate Fit switch
+  if (await p.evaluate(() => !!document.querySelector('#lookbar [data-k="stFit"], #design [data-k="stFit"]'))) fail('a Fit switch is still shown');
+  await p.click('#lookbar [data-lb="vts"][data-v="chart"]'); await p.waitForTimeout(300);
   st = await look();
-  console.log('status, Fit to canvas:', JSON.stringify(st), 'setting:', await p.evaluate(() => state.settings.stFit));
-  if (!st.fits || st.line || !(st.fsK < 1)) fail('fit to canvas');
+  console.log('status, Auto text:', JSON.stringify(st), 'setting:', await p.evaluate(() => state.settings.stText));
+  if (!st.fits || st.line || !(st.fsK < 1)) fail('auto fits the canvas');
   await p.evaluate(() => document.querySelector('#chart').scrollIntoView({ block: 'start' })); await p.waitForTimeout(100);
   await p.screenshot({ path: OUT + '/status-fit.png', clip: { x: 320, y: 60, width: 840, height: 700 } });
 
   // Fit content: the height follows the view again, nothing to mark
   await p.evaluate(() => setSetting('fit', 'content')); await p.waitForTimeout(200);
   st = await look();
-  console.log('status, Fit content (fit switch still on):', JSON.stringify({ fits: st.fits, fsK: st.fsK, line: st.line }));
-  await p.evaluate(() => { setSetting('stFit', false); setSetting('fit', 'content'); }); await p.waitForTimeout(200);
-  st = await look();
-  console.log('status, Fit content, switch off:', JSON.stringify({ fits: st.fits, line: st.line, canvas: st.canvas }));
-  if (!st.fits || st.line) fail('fit content');
+  console.log('status, Fit content, Auto:', JSON.stringify({ fits: st.fits, fsK: st.fsK, line: st.line, canvas: st.canvas }));
+  if (!st.fits || st.line || st.fsK !== 1 || st.canvas) fail('fit content: the height follows the view at full size');
 
   // each view its own text size: the Roadmap at 9 pt leaves Status at the Gantt's size
   await p.click('#viewbar [data-view="roadmap"]'); await p.waitForTimeout(300);
@@ -87,15 +85,17 @@ if (process.env.SHOTS) { const fs = require('fs'), log0 = console.log; fs.writeF
   await p.click('#viewbar [data-view="roadmap"]'); await p.waitForTimeout(300);
   await p.screenshot({ path: OUT + '/roadmap-text.png', clip: { x: 0, y: 60, width: 1500, height: 700 } });
   await p.click('#lookbar [data-lb="vts"][data-v="chart"]'); await p.waitForTimeout(150);
-  console.log('middle button goes back to the Gantt’s size:', await p.evaluate(() => state.settings.rmText + ' ' + scene.fs));
+  console.log('middle button goes back to Auto:', await p.evaluate(() => state.settings.rmText + ' ' + scene.fs));
 
   // Team: Fit on a fixed canvas
   await p.evaluate(() => { setSetting('fit', 'fixed'); setSetting('canvas', CANVASES.find(c => /4:3|16:9/.test(c.name)).id); }); await p.waitForTimeout(100);
   await p.click('#viewbar [data-view="team"]'); await p.waitForTimeout(300);
   const tm0 = await look();
-  await p.evaluate(() => setSetting('tmFit', true)); await p.waitForTimeout(200);
+  await p.evaluate(() => setSetting('tmText', '14')); await p.waitForTimeout(200);
   const tm1 = await look();
-  console.log('team, fixed canvas:', JSON.stringify({ fits: tm0.fits, line: tm0.line }), '→ Fit:', JSON.stringify({ fits: tm1.fits, fsK: tm1.fsK, line: tm1.line }));
+  console.log('team, fixed canvas, Auto:', JSON.stringify({ fits: tm0.fits, fsK: tm0.fsK, line: tm0.line }), '→ 14 pt:', JSON.stringify({ fits: tm1.fits, fsK: tm1.fsK, fs: tm1.fs }));
+  if (!tm0.fits || tm1.fsK !== 1 || tm1.fs !== 18.5) fail('team sizes');
+  await p.evaluate(() => setSetting('tmText', 'chart'));
 
   // the Gantt marks its overflow the same way (Roomy rows aren't squeezed)
   await p.click('#viewbar [data-view="gantt"]'); await p.waitForTimeout(300);
@@ -106,9 +106,13 @@ if (process.env.SHOTS) { const fs = require('fs'), log0 = console.log; fs.writeF
   if (!g.fits) { await p.evaluate(() => document.querySelector('#chart .over-line').scrollIntoView({ block: 'center' })); await p.waitForTimeout(150); const gy = await p.evaluate(() => document.querySelector('#chart .over-line').getBoundingClientRect().top); await p.screenshot({ path: OUT + '/gantt-overflow.png', clip: { x: 320, y: Math.max(0, gy - 200), width: 840, height: 320 } }); }
 
   // the settings travel in links
-  const trip = await p.evaluate(() => { setSetting('rmText', '11'); const s = linkToState('#' + planToLink(state)).settings; return [s.rmText, s.stFit, s.tmFit].join(' '); });
-  console.log('link round trip (rmText stFit tmFit):', trip);
-  if (trip !== '11 false true') fail('link');
+  const trip = await p.evaluate(() => { setSetting('rmText', '11'); const s = linkToState('#' + planToLink(state)).settings; return [s.rmText, s.stText, s.tmText].join(' '); });
+  console.log('link round trip (rmText stText tmText):', trip);
+  if (trip !== '11 chart chart') fail('link');
+  // an old link or save with the Fit switch on and a hand-set size opens on Auto, with the canvas height fixed as the switch held it
+  const old = await p.evaluate(() => { const s = sanitize({ rows: [], settings: { fit: 'content', stFit: true, stText: '10', rmText: '9' } }).settings; return [s.stText, s.stFit, s.rmText, s.fit].join(' '); });
+  console.log('old Fit switch (stText stFit rmText fit):', old);
+  if (old !== 'chart false 9 fixed') fail('old fit switch');
 
   if (errs.length) console.log(errs.join('\n'));
   await b.close();

@@ -76,12 +76,13 @@ function wrapText(text, maxW, size, weight, font, maxLines) {
   return lines;
 }
 
-/** each view's own text size and fit: settings.rmText / stText / tmText ('chart' follows the Gantt's text size, or a size in pt),
- *  and rmFit / stFit / tmFit (keep the view on the canvas, shrinking its text and spacing until it fits) */
+/** each view's text size, one setting: settings.rmText / stText / tmText. 'chart' is Auto: the Gantt's size (12 pt unless the Gantt's
+ *  is set by hand), shrunk with the spacing until the view fits when the canvas height is fixed. A number is that size in pt, exactly,
+ *  never shrunk. (rmFit / stFit / tmFit were a separate switch for the shrinking; sanitize folds them into Auto.) */
 const ST_COLS = [['health', 'Health', 'Health'], ['progress', 'Progress', 'Progress'], ['schedule', 'Schedule', 'Schedule'], ['next', 'Next 2 weeks', 'Next 2 wks'], ['risks', 'Risks & issues', 'Risks']]; // Status columns that can be hidden
 const VIEW_KEY = { roadmap: 'rm', status: 'st', team: 'tm' };
 const viewTextPt = (S, v) => { const t = S[(VIEW_KEY[v] || 'rm') + 'Text']; return t != null && t !== 'chart' && +t > 0 ? clamp(+t, 5, 48) : null; };
-const viewFits = (S, v) => !!S[(VIEW_KEY[v] || 'rm') + 'Fit'];
+const viewFits = (S, v) => !viewTextPt(S, v); // Auto text shrinks to fit a fixed canvas; a size set by hand doesn't
 /** the text size a view starts from, in px (before any shrinking to fit) */
 function viewBaseFs(S, v) {
   const own = viewTextPt(S, v);
@@ -134,8 +135,8 @@ function viewFrame(state, opts, sub) {
   }
   f.y = y;
   f.finish = (bottom, extra) => {
-    // the canvas holds the view when its height is fixed, or when the view is set to fit it; otherwise the height follows the view
-    const fixedPx = S.fit === 'fixed' || viewFits(S, viewOf(S)) ? Math.round(cv.h * PX_PER_IN) : null;
+    // the canvas holds the view when its height is fixed; otherwise the height follows the view
+    const fixedPx = S.fit === 'fixed' ? Math.round(cv.h * PX_PER_IN) : null;
     const needH = Math.max(Math.ceil(bottom + pad), 200), H = Math.max(needH, fixedPx || 0);
     if (!S.bgTransparent) items.unshift({ t: 'rect', x: 0, y: 0, w: W, h: H, r: 0, fill: S.bg, role: 'bg' });
     return Object.assign({
@@ -161,7 +162,7 @@ function buildViewScene(state, opts) {
   const S = state.settings, v = viewOf(S), one = o => buildViewSceneAt(state, o);
   const s = one(opts);
   if (s.fits || !viewFits(S, v)) return s;
-  // fit to canvas: everything scaled down together (text, rows, cards) until it fits, down to text of about 6 pt
+  // Auto text on a fixed canvas: everything scaled down together (text, rows, cards) until it fits, down to text of about 6 pt
   const at = k => one(Object.assign({}, opts, { fsK: k })), lo0 = Math.max(0.2, 8 / s.fs);
   let best = at(lo0);
   if (!best.fits) return best;
