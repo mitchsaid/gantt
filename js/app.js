@@ -593,6 +593,9 @@ function track(name) {
     else if (trackQueue.length < 40) trackQueue.push(name);
   } catch (e) { /* analytics must never break the app */ }
 }
+/** which view an export or share link was made from: export-from-<view>, share-link-from-<view> (gantt, roadmap, status, team).
+ *  Switching views is counted as view-<view> in setView. */
+function trackFromView(what) { track(what + '-from-' + viewOf(state.settings)); }
 /** Launch metrics, on top of track(). Each one is a fixed name, so they read straight off GoatCounter:
  *  - plan-created: the first task, milestone or import in a plan (activation = plan-created ÷ unique visitors)
  *  - plan-exported-or-shared: the first export or share link of a plan (value moment = this ÷ plan-created)
@@ -1843,7 +1846,7 @@ function setSetting(k, v, soon) {
   if (k === 'showChanges' && v && !hasBaseline()) setBaseline(); // the first time, the baseline is the plan as it stands
   if (k === 'progressSource' && v === 'marker') S.todayLine = true; // progress up to the marker needs the marker
   state.settings[k] = v;
-  if (k !== 'title') metricsDesign();
+  if (k !== 'title' && k !== 'view') metricsDesign(); // switching views is counted as view-<view>, not as a Design change
   if (k === 'font') ensureFont();
   renderChart(); syncDesign(); syncPop();
   if (k === 'execView') syncAddNote();
@@ -2139,7 +2142,7 @@ function openExportOptions(fmt) {
   const close = () => { back.remove(); document.removeEventListener('keydown', onKey, true); };
   const go = () => {
     remember(); close();
-    track('export-' + fmt); metricsDelivered();
+    track('export-' + fmt); trackFromView('export'); metricsDelivered();
     Promise.resolve().then(() => F.fn(o)).catch(err => { console.error(err); toast('Export failed — ' + (err && err.message ? err.message : 'please try again')); });
   };
   // the options sheet takes the keyboard, so the chart's shortcuts (Delete, arrows, letters) can't act behind it
@@ -2205,7 +2208,7 @@ async function shareLink() {
   commit();
   const hash = 'via=share&' + planToLink(state);
   const url = location.origin + location.pathname + '#' + hash;
-  track('share-link'); rememberLink(hash); metricsDelivered();
+  track('share-link'); trackFromView('share-link'); rememberLink(hash); metricsDelivered();
   try { await navigator.clipboard.writeText(url); } catch (e) { linkDialog(url); return; }
   toast(url.length > 6000 ? `Link copied — it is long (${url.length.toLocaleString()} characters) and some apps cut long links; for a plan this size the project file is safer` : 'Link copied — whoever opens it gets this plan as it is now');
 }
@@ -2273,7 +2276,7 @@ exportMenu.addEventListener('click', e => {
   exportMenu.hidden = true;
   if (EXPORT_FORMATS[b.dataset.export]) { openExportOptions(b.dataset.export); return; } // PNG, Copy image, PDF and PowerPoint ask for their options first
   const fn = { json: exportJson, link: shareLink }[b.dataset.export];
-  if (b.dataset.export !== 'link') track('export-' + b.dataset.export);
+  if (b.dataset.export !== 'link') { track('export-' + b.dataset.export); trackFromView('export'); }
   Promise.resolve().then(fn).catch(err => { console.error(err); toast('Export failed — ' + (err && err.message ? err.message : 'please try again')); });
 });
 
