@@ -366,6 +366,13 @@ function statusScene(state, opts) {
   // header
   const hs = Math.round(fs * 0.78 * 2) / 2, headH = Math.round(hs * 2.4);
   COLS.forEach(([k]) => items.push({ t: 'text', x: C[k].x + (k === 'name' ? cellPad + 6 : cellPad), y: y + headH / 2, text: C[k].label.toUpperCase(), size: hs, weight: 700, fill: muted, anchor: 'start' }));
+  COLS.forEach(([k]) => items.push({ t: 'rect', x: C[k].x, y, w: C[k].w, h: headH, hit: true, role: 'st-head', id: 'col:' + k })); // click a heading: hide it, or show the others
+  if (live && off.size) { // screen only: what is hidden, and a click brings it back
+    const t = `+ ${off.size} hidden`, tw = M(t, hs, 700);
+    items.push({ t: 'rect', x: W - pad - tw - 16, y: y + headH / 2 - hs, w: tw + 16, h: hs * 2, r: hs, fill: f.tint, ui: true });
+    items.push({ t: 'text', x: W - pad - 8, y: y + headH / 2, text: t, size: hs, weight: 700, fill: muted, anchor: 'end', ui: true });
+    items.push({ t: 'rect', x: W - pad - tw - 16, y, w: tw + 16, h: headH, hit: true, role: 'st-head', id: 'col:more' });
+  }
   y += headH;
   items.push({ t: 'line', x1: pad, y1: y, x2: W - pad, y2: y, stroke: f.gridStrong, sw: 1.2 });
   const bullets = (list, x, w, top, max, color) => { // points, each wrapped, at most `max` lines in all

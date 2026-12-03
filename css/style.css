@@ -780,6 +780,7 @@ body:not([data-view="gantt"]) #qs-span, body:not([data-view="gantt"]) #qs-span +
 #chart [data-role="st-next"], #chart [data-role="st-risks"], #chart [data-role="st-progress"] { cursor: text; }
 #chart [data-role="rm-col"], #chart [data-role="st-schedule"] { cursor: default; }
 #chart [data-role="tm-l"], #chart [data-role="tm-r"] { cursor: ew-resize; }
+#chart [data-role="st-head"]:hover { fill: rgba(99, 102, 241, 0.08); } /* Status headings: click to hide or show columns */
 @media (max-width: 860px) {
   .viewbar { width: calc(100vw - 28px); min-width: 0; max-width: none; margin-bottom: 8px; }
   .view-seg { display: flex; flex: 1; }

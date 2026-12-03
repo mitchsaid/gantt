@@ -1366,7 +1366,7 @@ const DESIGN = [
     { k: 'canvas', type: 'select', label: 'Canvas size', kw: 'slide page paper dimensions aspect ratio 16:9 4:3 a4 letter widescreen', opts: CANVASES.map(c => [c.id, c.name]).concat([['custom', 'Custom size…']]) },
     { k: 'canvasW', type: 'number', label: 'Width (in)', sub: true, min: 3, max: 40, step: 0.1, kw: 'inches custom', when: s => s.canvas === 'custom' },
     { k: 'canvasH', type: 'number', label: 'Height (in)', sub: true, min: 2, max: 40, step: 0.1, kw: 'inches custom', when: s => s.canvas === 'custom' },
-    { k: 'fit', type: 'seg', label: 'Height', kw: 'canvas height fit content fixed', opts: [['content', 'Fit content'], ['fixed', 'Fixed']] },
+    { k: 'fit', type: 'seg', label: 'Height', kw: 'canvas height fit content fixed', opts: [['content', 'Follows the plan'], ['fixed', 'Fixed']] },
     { k: '_canvasInfo', type: 'info', id: 'canvas-info' },
     { type: 'head', label: 'Title' },
     { k: 'showTitle', type: 'toggle', label: 'Show title', kw: 'heading headline' },
@@ -1396,7 +1396,7 @@ const DESIGN = [
     { type: 'head', label: 'Table' },
     { k: 'stAuto', type: 'toggle', label: 'Fill “Next 2 weeks” from the plan', kw: 'status next steps automatic upcoming' },
     { k: 'stOwners', type: 'toggle', label: 'Owners under each area', kw: 'status assignees people' },
-    { k: '_stNote', type: 'note', label: 'Click a health dot to pick a status from the plan’s list (Status → Edit statuses… changes the list), and click Next 2 weeks or Risks to type them (separate points with ;). An area’s progress adds up its tasks. Lateness is measured against the baseline when there is one, otherwise against the date marker’s date, or today.' },
+    { k: '_stNote', type: 'note', label: 'Click a health dot to pick a status from the plan’s list (Status → Edit statuses… changes the list), and click Next 2 weeks or Risks to type them (separate points with ;). An area’s progress adds up its tasks. Lateness is measured against the baseline when there is one, otherwise against the date marker’s date, or today. Click a column heading to hide it, or to switch hidden columns back on.' },
   ]],
   ['team', 'Team', [
     { type: 'head', label: 'Size' },
@@ -1641,7 +1641,7 @@ function rangeInput(t) {
 /** one line per section, shown when it is collapsed */
 function designSummary(id, S) {
   const cv = canvasOf(S);
-  if (id === 'canvas') return `${viewOf(S) !== 'gantt' ? VIEW_NAMES[viewOf(S)] + ' · ' : ''}${cv.name} · ${S.fit === 'fixed' ? 'fixed height' : 'fits content'}`;
+  if (id === 'canvas') return `${viewOf(S) !== 'gantt' ? VIEW_NAMES[viewOf(S)] + ' · ' : ''}${cv.name} · ${S.fit === 'fixed' ? 'fixed height' : 'height follows the plan'}`;
   if (id === 'timeline') return [{ days: 'Days', weeks: 'Weeks', sprints: 'Sprints', months: 'Months', quarters: 'Quarters' }[S.scale] || '', S.rangeMode === 'fixed' ? 'fixed span' : 'fits tasks'].filter(Boolean).join(' · ');
   if (id === 'tasks') return [S.pack ? 'in sequence' : '', S.pack || S.taskLabels === 'bars' ? 'names on bars' : 'names left', S.assignees ? 'assignees' : '', S.deps ? (S.criticalPath ? 'critical path' : 'dependencies') : ''].filter(Boolean).join(' · ');
   if (id === 'milestones') return [S.keyStrip ? 'key strip' : '', S.msLines ? 'guide lines' : '', S.msAlign && S.msAlign !== 'auto' ? 'at ' + ({ start: 'day start', middle: 'middle', end: 'day end' }[S.msAlign] || S.msAlign) : ''].filter(Boolean).join(' · ') || 'diamonds only';
@@ -1778,7 +1778,7 @@ function syncDesign() {
     const ci = $('#canvas-info'), ti = $('#text-info');
     if (ci) {
       const vw = viewOf(S), vn = vw === 'gantt' ? 'plan' : VIEW_NAMES[vw], fitOn = vw !== 'gantt' && viewFits(S, vw);
-      const how = vw === 'gantt' ? 'The options under the chart can make room — or use “Fit content”, remove rows, or pick a taller canvas.' : fitOn ? 'It is already shrunk as far as it goes: pick a taller canvas, or show less on it.' : `Set ${VIEW_NAMES[vw]} → Text size to Auto to shrink it onto the canvas, use “Fit content”, or pick a taller canvas.`;
+      const how = vw === 'gantt' ? 'The options under the chart can make room — or set Height to “Follows the plan”, remove rows, or pick a taller canvas.' : fitOn ? 'It is already shrunk as far as it goes: pick a taller canvas, or show less on it.' : `Set ${VIEW_NAMES[vw]} → Text size to Auto to shrink it onto the canvas, set Height to “Follows the plan”, or pick a taller canvas.`;
       ci.textContent = scene.fixedPx && !scene.fits ? `⚠ Doesn't fit: the ${vn.toLowerCase()} needs ${f(scene.needH / PX_PER_IN)} in of ${f(cv.h)} in. ${how}` : `${f(cv.w)} × ${f(cv.h)} in${scene.fixedPx ? (fitOn && scene.fsK < 0.999 ? ` — ${vn} shrunk to ${Math.round(scene.fsK * 100)}% to fit` : '') : ' wide — height follows the plan'}`;
       ci.classList.toggle('warn', !!(scene.fixedPx && !scene.fits));
     }
@@ -1789,7 +1789,7 @@ function syncDesign() {
     if (oi) { const out = outsideRows(), early = out.filter(n => n.start < S.rangeStart).length, late = out.filter(n => n.end > S.rangeEnd).length; oi.textContent = `${out.length} ${out.length === 1 ? 'item sits' : 'items sit'} outside the timeline (${early} earlier, ${late} later).`; }
     const bi = $('#base-info');
     if (bi && S.showChanges) { const c = scene.info.filter(n => n.changed && !n.isArea).length; bi.textContent = `${S.baselineDate != null ? 'Baseline from ' + shortDate(S.baselineDate) + ' · ' : ''}${c} ${c === 1 ? 'item has' : 'items have'} changed.`; }
-    if (ti) ti.textContent = `Names ${f(scene.fs * 0.75)} pt · dates ${f(scene.hs2 * 0.75)} pt, on a ${f(cv.w)} in wide canvas.`;
+    if (ti) ti.textContent = viewOf(S) === 'gantt' ? `Names ${f(scene.fs * 0.75)} pt · dates ${f(scene.hs2 * 0.75)} pt, on a ${f(cv.w)} in wide canvas.` : `${VIEW_NAMES[viewOf(S)]} text ${f(scene.fs * 0.75)} pt${scene.fsK < 0.999 ? ` (Auto, shrunk to ${Math.round(scene.fsK * 100)}% to fit)` : ''}, on a ${f(cv.w)} in wide canvas. Its size is in ${VIEW_NAMES[viewOf(S)]} → Text size.`;
   }
   $$('input[data-k], select[data-k]', designEl).forEach(inp => {
     const k = inp.dataset.k;
@@ -4058,6 +4058,7 @@ function refreshMenu(focusSel) {
 function menuHtml(kind) {
   const S = state.settings;
   if (kind === 'tperson') return viewOf(S) === 'team' ? personMenuHtml() : '';
+  if (kind === 'stcols') return viewOf(S) === 'status' ? stColMenuHtml() : '';
   if (kind === 'status' && pop && pop.kind === 'row') {
     const r = state.rows[rowIndex(pop.id)], cur = r && r.status;
     return `<button class="mi" role="menuitemradio" aria-checked="${!cur}" data-mstatus=""><span class="dotc none"></span>Not set${!cur ? '<b class="ck">✓</b>' : ''}</button>`
@@ -4126,6 +4127,8 @@ menuEl.addEventListener('click', e => {
   if (b.dataset.bclear) { bulkClear(b.dataset.bclear); const a = menuFor; closeMenu(); if (a && document.contains(a)) a.focus(); return; }
   if (b.dataset.madd) { closeMenu(); addExtra(b.dataset.madd); return; }
   if (b.dataset.tp) { personAct(b.dataset.tp, b.dataset.to); return; }
+  if (b.dataset.stcHide) { const k = b.dataset.stcHide, c = ST_COLS.find(x => x[0] === k); closeMenu(); toggleStatusCol(k, false); toast(`“${c ? c[1] : k}” hidden — click any column heading to bring it back`); return; }
+  if (b.dataset.stc) { const k = b.dataset.stc; toggleStatusCol(k, (state.settings.stHideCols || []).includes(k)); refreshMenu(`[data-stc="${k}"]`); return; }
   if (b.dataset.mcolor != null) {
     const ids = selIds();
     commit();
@@ -4235,9 +4238,9 @@ function lookHtml(c) {
   const scope = t => `<span class="lb-scope">${t}</span>`;
   const more = (sec, label) => `<button class="lb-more" data-lb="more" data-sec="${sec}"${tipAttr('Every setting for this', 'Opens it in the Design panel')}>${label || 'More'}${LB_ICON.more}</button>`;
   const auto = S.textAuto !== false, pt = auto && scene ? Math.round(scene.fs * 0.75 * 2) / 2 : S.textPt;
-  const size = ib('data-lb="ts" data-v="-0.5"', LB_ICON.smaller, 'Smaller text (all text on the chart)', null, 'all')
+  const size = ib('data-lb="ts" data-v="-1"', LB_ICON.smaller, 'Smaller text (all text on the chart)', null, 'all')
     + `<button class="lb-ts" data-lb="ts" data-v="auto" data-hint="all"${auto ? tipAttr(`Text size: automatic (${pt} pt)`, 'Follows the canvas size; − and + set your own') : tipAttr(`Text size: ${pt} pt`, 'Click to go back to the automatic size')}>${auto ? 'Auto' : pt + ' pt'}</button>`
-    + ib('data-lb="ts" data-v="0.5"', LB_ICON.larger, 'Larger text (all text on the chart)', null, 'all');
+    + ib('data-lb="ts" data-v="1"', LB_ICON.larger, 'Larger text (all text on the chart)', null, 'all');
   if (c.kind === 'view' || c.kind === 'vitem') return viewLookHtml(c, { ib, sep, scope, more, size });
   if (c.kind === 'timeline') {
     return scope('Dates') + seg('scale', [['days', 'Days'], ['weeks', 'Weeks'], ['sprints', 'Sprints'], ['months', 'Months'], ['quarters', 'Qtrs']], 'timeline', 'Periods')
@@ -4331,7 +4334,7 @@ if (lookbar) {
     else if (a === 'vts') { const v = viewOf(S), k = VIEW_KEY[v] + 'Text'; if (b.dataset.v === 'chart') setSetting(k, 'chart'); else { const cur = viewTextPt(S, v) || (scene ? scene.fs * 0.75 : viewBaseFs(S, v) * 0.75); setSetting(k, String(clamp(Math.round(cur) + +b.dataset.v, 6, 32))); } } // from the size on screen: from Auto that may be the shrunk size
     else if (a === 'ts') {
       if (b.dataset.v === 'auto') { if (S.textAuto === false) setSetting('textAuto', true); }
-      else { const from = S.textAuto !== false && scene ? Math.round(scene.fs * 0.75 * 2) / 2 : S.textPt; S.textAuto = false; setSetting('textPt', clamp(from + +b.dataset.v, 5, 48)); }
+      else { const from = S.textAuto !== false && scene ? scene.fs * 0.75 : S.textPt; S.textAuto = false; setSetting('textPt', clamp(Math.round(from) + Math.sign(+b.dataset.v), 5, 48)); } // whole points, like the views
     } else if (a === 'colour') toggleMenu('colour', b);
     else if (a === 'more') revealDesign(b.dataset.sec);
   });
@@ -4355,7 +4358,7 @@ const inView = () => viewOf(state.settings) !== 'gantt';
 const VIEW_HINTS = {
   gantt: '',
   roadmap: 'Drag a card to another column to move its dates there · click a selected name to rename it',
-  status: 'Click a dot to pick its health · click Next 2 weeks or Risks to type them',
+  status: 'Click a dot to pick its health · click Next 2 weeks or Risks to type them · click a heading to hide it',
   team: 'Click a person to hand over, rename or assign their tasks · drag a bar to someone else’s row to hand it over, or its ends to change its dates · click a selected bar to rename it',
 };
 let vdrag = null;
@@ -4427,6 +4430,19 @@ function cellRect(role, id, was) {
 const healthAnchor = document.createElement('div');
 healthAnchor.className = 'menu-anchor'; healthAnchor.setAttribute('aria-hidden', 'true');
 document.body.appendChild(healthAnchor);
+/** Status: click a column heading for a menu that hides it, with every column listed to switch back on (the Area column always shows) */
+let stColAt = null;
+function stColMenu(k, rect) {
+  stColAt = k;
+  if (menuKind === 'stcols' && !menuEl.hidden) closeMenu();
+  toggleMenu('stcols', menuAnchorAt({ left: rect.left, top: rect.top, width: rect.width, height: Math.min(rect.height, 40) }));
+}
+function stColMenuHtml() {
+  const off = new Set(state.settings.stHideCols || []), col = ST_COLS.find(c => c[0] === stColAt);
+  const ck = (on, label, attrs) => `<button class="mi" role="menuitemcheckbox" aria-checked="${on}"${attrs}>${label}${on ? '<b class="ck">✓</b>' : ''}</button>`;
+  return (col && !off.has(col[0]) ? `<button class="mi" role="menuitem" data-stc-hide="${col[0]}">Hide “${esc(col[1])}”</button><div class="msep" role="separator"></div>` : '')
+    + '<div class="m-head">Columns shown</div>' + ck(true, 'Area (always)', ' disabled') + ST_COLS.map(([k, l]) => ck(!off.has(k), esc(l), ` data-stc="${k}"`)).join('');
+}
 function healthMenu(id, rect) {
   if (rowIndex(id) < 0) return;
   select(id, { quiet: true });
@@ -4703,6 +4719,7 @@ svg.addEventListener('pointerup', e => {
   if (!id) return;
   if (role === 'tm-person') { if (d.mod) pickPerson(id.slice(3), true); else personMenu(id.slice(3), cellRect(role, id, d.rect)); return; }
   if (role === 'tm-addperson') { personMenu(null, cellRect(role, id, d.rect)); return; }
+  if (role === 'st-head') { stColMenu(id.slice(4), cellRect(role, id, d.rect)); return; }
   if (d.mod) { multiSelect(id, d.mod); return; }
   if (role === 'st-health') { healthMenu(id, cellRect(role, id, d.rect)); return; }
   if (role === 'st-next') { select(id, { quiet: true }); editViewText(id, 'nextSteps', cellRect(role, id, d.rect)); return; }

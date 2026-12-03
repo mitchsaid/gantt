@@ -29,7 +29,7 @@ const { chromium } = require('playwright');
   await p.hover('#lookbar [data-lb="set"][data-k="barAlign"][data-v="center"]'); await p.waitForTimeout(100);
   console.log('toolbar hint       : rings on tasks', await hov());
   await p.click('#lookbar [data-lb="set"][data-k="barAlign"][data-v="right"]'); await p.waitForTimeout(150);
-  await p.click('#lookbar [data-lb="ts"][data-v="0.5"]'); await p.waitForTimeout(150);
+  await p.click('#lookbar [data-lb="ts"][data-v="1"]'); await p.waitForTimeout(150);
   console.log('toolbar set        :', await p.evaluate(() => [state.settings.barAlign, state.settings.textAuto, state.settings.textPt].join(' ')), '| popover still open', await p.evaluate(() => !!pop));
   await p.click('#lookbar [data-lb="colour"]'); await p.waitForTimeout(150);
   await p.click('.pop-menu [data-mcolor="3"]'); await p.waitForTimeout(150);
