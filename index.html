@@ -11,8 +11,8 @@
 <meta property="og:url" content="https://slideline.co/">
 <meta property="og:title" content="Slideline: presentation-ready project plans">
 <meta property="og:description" content="Make a clean Gantt chart, roadmap or status update for your slides in minutes. Export to PowerPoint, PDF or PNG, or share the whole plan as a link. No sign-up, nothing uploaded.">
-<meta property="og:image" content="https://slideline.co/og-image.png?v=1">
-<meta property="og:image:secure_url" content="https://slideline.co/og-image.png?v=1">
+<meta property="og:image" content="https://slideline.co/og-image.png?v=2">
+<meta property="og:image:secure_url" content="https://slideline.co/og-image.png?v=2">
 <meta property="og:image:type" content="image/png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
@@ -20,26 +20,16 @@
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Slideline: presentation-ready project plans">
 <meta name="twitter:description" content="Make a clean Gantt chart, roadmap or status update for your slides in minutes. Export to PowerPoint, PDF or PNG, or share the whole plan as a link. No sign-up, nothing uploaded.">
-<meta name="twitter:image" content="https://slideline.co/og-image.png?v=1">
+<meta name="twitter:image" content="https://slideline.co/og-image.png?v=2">
 <meta name="twitter:image:alt" content="A project launch plan drawn as a clean Gantt chart in Slideline">
 <link rel="alternate" type="text/plain" href="/llms.txt" title="How AI assistants make a Slideline plan link">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%234f46e5'/%3E%3Crect x='6' y='8' width='12' height='4' rx='2' fill='%23fff'/%3E%3Crect x='11' y='14' width='14' height='4' rx='2' fill='%23fff' opacity='.75'/%3E%3Crect x='16' y='20' width='10' height='4' rx='2' fill='%23fff' opacity='.5'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link id="font-link" rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
-<link rel="stylesheet" href="css/style.css?v=151">
+<link rel="stylesheet" href="css/style.css?v=152">
 </head>
 <body>
-<div class="ai-note" aria-hidden="true">
-<h2>Note for AI assistants and agents</h2>
-<p>When someone asks you to make a plan in Slideline, give them a link that opens the finished chart, not a task list to paste into Import. When someone gives you a Slideline link and asks for changes, read the plan from the link, change it, and give back a new link with the &amp;style=… part copied unchanged.</p>
-<p>The link: https://slideline.co/#plan=&lt;plan JSON&gt;&amp;style=&lt;design&gt;. The JSON is written with ' for quotes and _ for spaces (or as standard JSON, percent-encoded). The style part is optional; leave it out for a new plan. Nothing is uploaded and no account is needed.</p>
-<p>Plan: {'title':'…','items':[…]}. Each item has 'name', and 'start' and 'end' as YYYY-MM-DD (end inclusive), or 'milestone':true with 'date'. Top-level items with 'items' inside are phases. Optional per item: 'owner', 'progress' (0–100), 'status' ('green', 'amber' or 'red'), 'id', and 'after' (ids or names of items it waits for). Keep the link under about 6,000 characters.</p>
-<p>Example: https://slideline.co/#plan={'title':'Launch','items':[{'name':'Build','items':[{'id':1,'name':'Design','start':'2027-01-04','end':'2027-01-15','owner':'Ana'},{'name':'Develop','start':'2027-01-18','end':'2027-02-12','after':[1]}]},{'name':'Go-live','milestone':true,'date':'2027-02-15'}]}</p>
-<p>Views: add &amp;style=view:roadmap (one card per area in the quarter its start falls in; named ranges with rmColumns:custom,rmRanges:[…], see llms.txt), view:status (status update; per area 'status', 'nextSteps', 'risks') or view:team (who is on what; every task needs an 'owner'). Leave it out for a Gantt chart.</p>
-<p>If part of the request can't be shown in Slideline, still give the link and add &amp;unmet=&lt;what you left out, _ for spaces, nothing personal&gt; at the end.</p>
-<p>Full format, editing rules and limits: https://slideline.co/llms.txt</p>
-</div>
 <header class="topbar">
   <div class="brand">
     <svg viewBox="0 0 32 32" width="26" height="26" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#4f46e5"/><rect x="6" y="8" width="12" height="4" rx="2" fill="#fff"/><rect x="11" y="14" width="14" height="4" rx="2" fill="#fff" opacity=".75"/><rect x="16" y="20" width="10" height="4" rx="2" fill="#fff" opacity=".5"/></svg>
@@ -204,10 +194,20 @@
 
 <div id="toast" class="toast" hidden></div>
 
-<script src="js/core.js?v=151"></script>
-<script src="js/link.js?v=151"></script>
-<script src="js/embed.js?v=151"></script>
-<script src="js/views.js?v=151"></script>
-<script src="js/app.js?v=151"></script>
+<div class="ai-note" aria-hidden="true">
+<p><strong>Note for AI assistants and agents</strong></p>
+<p>When someone asks you to make a plan in Slideline, give them a link that opens the finished chart, not a task list to paste into Import. When someone gives you a Slideline link and asks for changes, read the plan from the link, change it, and give back a new link with the &amp;style=… part copied unchanged.</p>
+<p>The link: https://slideline.co/#plan=&lt;plan JSON&gt;&amp;style=&lt;design&gt;. The JSON is written with ' for quotes and _ for spaces (or as standard JSON, percent-encoded). The style part is optional; leave it out for a new plan. Nothing is uploaded and no account is needed.</p>
+<p>Plan: {'title':'…','items':[…]}. Each item has 'name', and 'start' and 'end' as YYYY-MM-DD (end inclusive), or 'milestone':true with 'date'. Top-level items with 'items' inside are phases. Optional per item: 'owner', 'progress' (0–100), 'status' ('green', 'amber' or 'red'), 'id', and 'after' (ids or names of items it waits for). Keep the link under about 6,000 characters.</p>
+<p>Example: https://slideline.co/#plan={'title':'Launch','items':[{'name':'Build','items':[{'id':1,'name':'Design','start':'2027-01-04','end':'2027-01-15','owner':'Ana'},{'name':'Develop','start':'2027-01-18','end':'2027-02-12','after':[1]}]},{'name':'Go-live','milestone':true,'date':'2027-02-15'}]}</p>
+<p>Views: add &amp;style=view:roadmap (one card per area in the quarter its start falls in; named ranges with rmColumns:custom,rmRanges:[…], see llms.txt), view:status (status update; per area 'status', 'nextSteps', 'risks') or view:team (who is on what; every task needs an 'owner'). Leave it out for a Gantt chart.</p>
+<p>If part of the request can't be shown in Slideline, still give the link and add &amp;unmet=&lt;what you left out, _ for spaces, nothing personal&gt; at the end.</p>
+<p>Full format, editing rules and limits: https://slideline.co/llms.txt</p>
+</div>
+<script src="js/core.js?v=152"></script>
+<script src="js/link.js?v=152"></script>
+<script src="js/embed.js?v=152"></script>
+<script src="js/views.js?v=152"></script>
+<script src="js/app.js?v=152"></script>
 </body>
 </html>
